@@ -1,0 +1,17 @@
+{
+  "name": "token-scanner",
+  "version": "0.1.0",
+  "description": "Multi-layer perpetual futures & token active-read indication system (7-layer quant state machine + hard veto gates)",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test tests/*.test.js",
+    "backtest": "node src/backtest/runner.js",
+    "backtest:universe": "node src/backtest/universeBacktest.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

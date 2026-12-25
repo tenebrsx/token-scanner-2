@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Token Scanner — 7-Layer Active-Read Engine</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-dot"></div>
+      <div>
+        <h1>Token Scanner <span class="tag">7-Layer Active-Read Engine</span></h1>
+        <p class="subtitle">Derivatives · Order Flow (Spot vs Perp CVD) · Liquidations · VWAP/Z-Score · Hard Veto Gates</p>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="segmented" id="sourceSwitcher">
+        <button data-source="mexc" class="seg-btn active">MEXC Live</button>
+        <button data-source="binance" class="seg-btn">Binance Live</button>
+        <button data-source="sim" class="seg-btn">9-State Sim</button>
+      </div>
+      <label class="toggle">
+        <input type="checkbox" id="autoRefresh" checked />
+        <span>Auto (20s)</span>
+      </label>
+      <button id="refreshBtn" class="btn-primary">Scan Now</button>
+    </div>
+  </header>
+
+  <div id="warningBanner" class="banner hidden"></div>
+
+  <section class="filters-bar">
+    <div id="stateFilters" class="filter-pills"></div>
+    <div class="meta-right">
+      <span id="scanMeta" class="muted">Loading…</span>
+    </div>
+  </section>
+
+  <main class="layout">
+    <section class="table-panel">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Token</th>
+              <th>Active State</th>
+              <th>Conviction</th>
+              <th>24h</th>
+              <th>Funding / Clock</th>
+              <th>Spot vs Perp CVD</th>
+              <th>Z-Score (VWAP)</th>
+              <th>OI Δ / Quadrant</th>
+            </tr>
+          </thead>
+          <tbody id="scannerBody">
+            <tr><td colspan="8" class="empty-cell">Scanning market…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <aside class="inspector-panel" id="inspectorPanel">
+      <div class="inspector-empty">
+        <h3>Select a token to inspect all 7 layers</h3>
+        <p>Click any row to view weighted conviction scores, active IF → THEN rules, hard veto gates, and set-and-forget SL/TP levels.</p>
+      </div>
+    </aside>
+  </main>
+
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

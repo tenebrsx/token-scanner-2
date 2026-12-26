@@ -6,6 +6,9 @@ import { CONFIG, STATES } from './src/config.js';
 import { runScan } from './src/engine/scanner.js';
 import { evaluateToken } from './src/engine/stateMachine.js';
 import { fetchAndBacktest } from './src/backtest/runner.js';
+import { getPaperScorecard } from './src/backtest/paperLogger.js';
+import { getWalletBScorecard } from './src/backtest/shadowWalletB.js';
+import { lookupSingleToken } from './src/exchanges/singleLookup.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -63,6 +66,23 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, data);
     }
 
+    if (pathname === '/api/paper') {
+      const scorecard = await getPaperScorecard();
+      return sendJson(res, 200, scorecard);
+    }
+
+    if (pathname === '/api/paper/b') {
+      const scorecardB = await getWalletBScorecard();
+      return sendJson(res, 200, scorecardB);
+    }
+
+    if (pathname === '/api/lookup') {
+      const symbol = url.searchParams.get('symbol') || '';
+      const source = url.searchParams.get('source') || CONFIG.defaultSource;
+      const result = await lookupSingleToken({ symbol, source });
+      return sendJson(res, 200, result);
+    }
+
     if (pathname === '/api/backtest') {
       const symbol = url.searchParams.get('symbol') || 'SIMUSDT';
       const source = url.searchParams.get('source') || 'sim';
@@ -102,5 +122,16 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(CONFIG.port, '127.0.0.1', () => {
   console.log(`\n[token-scanner] Active-Read Indication System running at http://localhost:${CONFIG.port}`);
-  console.log(`[token-scanner] Default source: ${CONFIG.defaultSource.toUpperCase()} (switchable in UI: MEXC / Binance / Sim)\n`);
+  console.log(`[token-scanner] Default source: ${CONFIG.defaultSource.toUpperCase()} (switchable in UI: MEXC / Binance / Sim)`);
+
+  // Background forward-test loop: keeps scanning & grading paper trades even when no browser tab is open
+  const bgMs = Number(process.env.BACKGROUND_SCAN_MS || 60_000);
+  if (bgMs > 0 && CONFIG.defaultSource !== 'sim') {
+    console.log(`[token-scanner] Background paper-logger active (every ${Math.round(bgMs / 1000)}s -> data/paper_trades.json)\n`);
+    const tick = () => runScan({ source: CONFIG.defaultSource, force: true }).catch(() => {});
+    tick();
+    setInterval(tick, bgMs);
+  } else {
+    console.log('');
+  }
 });

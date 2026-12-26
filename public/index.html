@@ -17,6 +17,10 @@
     </div>
 
     <div class="controls">
+      <div class="segmented" id="viewSwitcher">
+        <button data-view="scanner" class="seg-btn active">Live Scanner</button>
+        <button data-view="paper" class="seg-btn">Paper Scorecard <span id="paperBadge" class="mini-badge">0</span></button>
+      </div>
       <div class="segmented" id="sourceSwitcher">
         <button data-source="mexc" class="seg-btn active">MEXC Live</button>
         <button data-source="binance" class="seg-btn">Binance Live</button>
@@ -32,43 +36,182 @@
 
   <div id="warningBanner" class="banner hidden"></div>
 
-  <section class="filters-bar">
-    <div id="stateFilters" class="filter-pills"></div>
-    <div class="meta-right">
-      <span id="scanMeta" class="muted">Loading…</span>
-    </div>
-  </section>
+  <!-- VIEW 1: LIVE SCANNER -->
+  <div id="scannerView">
+    <section class="filters-bar">
+      <div id="stateFilters" class="filter-pills"></div>
+      <div class="meta-right search-group">
+        <div class="search-box">
+          <input id="tokenSearch" type="text" placeholder="Search or lookup coin (e.g. BTC, SOL)…" autocomplete="off" />
+          <button id="lookupBtn" class="btn-secondary" title="Read-only 7-layer lookup (0 impact on wallets)">Lookup</button>
+          <button id="clearSearchBtn" class="btn-ghost hidden" title="Clear search">✕</button>
+        </div>
+        <span id="scanMeta" class="muted">Loading…</span>
+      </div>
+    </section>
 
-  <main class="layout">
-    <section class="table-panel">
+    <main class="layout">
+      <section class="table-panel">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Token</th>
+                <th>Active State</th>
+                <th>Conviction</th>
+                <th>24h</th>
+                <th>Funding / Clock</th>
+                <th>Spot vs Perp CVD</th>
+                <th>Z-Score (VWAP)</th>
+                <th>OI Δ / Quadrant</th>
+              </tr>
+            </thead>
+            <tbody id="scannerBody">
+              <tr><td colspan="8" class="empty-cell">Scanning market…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <aside class="inspector-panel" id="inspectorPanel">
+        <div class="inspector-empty">
+          <h3>Select a token to inspect all 7 layers</h3>
+          <p>Click any row to view weighted conviction scores, active IF → THEN rules, hard veto gates, and set-and-forget SL/TP levels.</p>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- VIEW 2: PAPER SCORECARD -->
+  <section id="paperView" class="paper-view hidden">
+    <div class="paper-head">
+      <div>
+        <h2>Live Forward-Test Paper Scorecard</h2>
+        <p class="muted" id="paperMeta">Grading real live calls in data/paper_trades.json (0.12% round-trip fee modeled · simulator runs excluded).</p>
+      </div>
+      <div class="controls">
+        <div class="segmented" id="walletSwitcher">
+          <button data-wallet="A" class="seg-btn active">Wallet A (Control)</button>
+          <button data-wallet="B" class="seg-btn">Wallet B (Shadow) <span id="walletBBadge" class="mini-badge">0</span></button>
+        </div>
+        <button id="refreshPaperBtn" class="btn-primary">Refresh Scorecard</button>
+      </div>
+    </div>
+
+    <div id="abCompareBar" class="ab-grid"></div>
+    <div id="paperKpis" class="kpi-grid"></div>
+
+    <div id="watchlistCard" class="paper-card watchlist-card hidden">
+      <div class="watchlist-head">
+        <div>
+          <h3>Mean Reversion Watchlist Sniper <span id="watchlistCountBadge" class="mini-badge">0 Armed</span></h3>
+          <p class="muted" style="margin:2px 0 0;font-size:12px">Arms on <strong>SQUEEZE TRAP</strong>, <strong>NEAR EXHAUSTION</strong>, or <strong>PARABOLIC Z</strong> (24h ≥ +20% &amp; Z ≥ 2.0σ). Fires <code>WATCHLIST_SHORT</code> only when all 5 gates turn green.</p>
+        </div>
+        <span id="watchlistFiresBadge" class="badge badge-slate">0 Fired</span>
+      </div>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>Token</th>
-              <th>Active State</th>
-              <th>Conviction</th>
-              <th>24h</th>
-              <th>Funding / Clock</th>
-              <th>Spot vs Perp CVD</th>
-              <th>Z-Score (VWAP)</th>
-              <th>OI Δ / Quadrant</th>
+              <th>Token / Trigger</th>
+              <th>Peak → Live (Pullback)</th>
+              <th>Peak Hold</th>
+              <th>5 Live Sniper Gates</th>
+              <th>Est. SL / Target VWAP</th>
+              <th>Armed</th>
             </tr>
           </thead>
-          <tbody id="scannerBody">
-            <tr><td colspan="8" class="empty-cell">Scanning market…</td></tr>
+          <tbody id="paperWatchlistBody">
+            <tr><td colspan="6" class="empty-cell">No coins currently armed on the Watchlist Sniper.</td></tr>
           </tbody>
         </table>
       </div>
-    </section>
+    </div>
 
-    <aside class="inspector-panel" id="inspectorPanel">
-      <div class="inspector-empty">
-        <h3>Select a token to inspect all 7 layers</h3>
-        <p>Click any row to view weighted conviction scores, active IF → THEN rules, hard veto gates, and set-and-forget SL/TP levels.</p>
+    <div class="paper-grid">
+      <div class="paper-card">
+        <h3>Open Virtual Trades</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Token</th>
+                <th>State / Side</th>
+                <th>Entry → Live</th>
+                <th>Hard SL</th>
+                <th>TP1 / TP2</th>
+                <th>Opened</th>
+              </tr>
+            </thead>
+            <tbody id="paperOpenBody">
+              <tr><td colspan="6" class="empty-cell">No open paper trades yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
       </div>
-    </aside>
-  </main>
+
+      <div class="paper-card">
+        <h3>Performance by State</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>State</th>
+                <th>Trades</th>
+                <th>Win Rate</th>
+                <th>Net PnL</th>
+              </tr>
+            </thead>
+            <tbody id="paperStateBody">
+              <tr><td colspan="4" class="empty-cell">Waiting for closed trades…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="paper-grid">
+      <div class="paper-card">
+        <h3>Recent Closed Trades</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Token</th>
+                <th>State / Side</th>
+                <th>Entry → Exit</th>
+                <th>Reason</th>
+                <th>Net PnL</th>
+              </tr>
+            </thead>
+            <tbody id="paperClosedBody">
+              <tr><td colspan="5" class="empty-cell">No closed paper trades yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="paper-card">
+        <h3>Dodged Squeeze Trap Vetoes</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Token</th>
+                <th>Price</th>
+                <th>Funding</th>
+                <th>OI Δ</th>
+                <th>Time</th>
+              </tr>
+            </thead>
+            <tbody id="paperVetoesBody">
+              <tr><td colspan="5" class="empty-cell">No vetoes logged yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
 
   <script src="/app.js" type="module"></script>
 </body>

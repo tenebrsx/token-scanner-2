@@ -1,6 +1,8 @@
 import { fetchMarketSnapshots } from '../exchanges/index.js';
 import { evaluateToken } from './stateMachine.js';
 import { dispatchTransitionAlerts } from '../alerts/telegram.js';
+import { recordLiveScan } from '../backtest/paperLogger.js';
+import { recordShadowWalletBScan } from '../backtest/shadowWalletB.js';
 import { CONFIG } from '../config.js';
 
 const previousStateBySymbol = new Map();
@@ -72,6 +74,12 @@ export async function runScan({ source = CONFIG.defaultSource, limit = CONFIG.sc
   // Fire opt-in Telegram alerts on actionable state transitions (non-blocking)
   if (transitions.length) {
     dispatchTransitionAlerts(transitions, results).catch(() => {});
+  }
+
+  // Forward-test paper logger: only record real live scans (skip simulator/fallback)
+  if (!feed.isFallback && feed.source !== 'sim') {
+    recordLiveScan(feed.source, results).catch(() => {});
+    recordShadowWalletBScan(feed.source, results).catch(() => {});
   }
 
   scanCache.set(key, { fetchedAt: Date.now(), payload });

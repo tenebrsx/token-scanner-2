@@ -1,0 +1,227 @@
+{
+  "generatedAt": "2026-12-25T22:34:24.321Z",
+  "elapsedSec": 14.3,
+  "days": 30,
+  "feeAndSlippagePct": 0.12,
+  "tokensRequested": 200,
+  "tokensTested": 67,
+  "avgBarsPerToken": 2880,
+  "tokensPositive": 25,
+  "tokensNegative": 39,
+  "tokensZero": 3,
+  "pctTokensProfitable": 39.1,
+  "totalTrades": 318,
+  "totalWins": 166,
+  "totalLosses": 152,
+  "winRatePct": 52.2,
+  "profitFactor": 0.7,
+  "avgTradePct": -0.566,
+  "combinedAdditivePnlPct": -188.09,
+  "avgNetPnlPerTokenPct": -2.81,
+  "medianNetPnlPerTokenPct": -1.65,
+  "avgMaxDrawdownPct": 6.95,
+  "exitReasons": {
+    "HARD_SL": 133,
+    "TIME_EXIT": 47,
+    "BE_STOP": 79,
+    "TP2_HIT": 59
+  },
+  "byState": {
+    "FLIP_SHORT": {
+      "trades": 167,
+      "wins": 102,
+      "netPnlPct": -47.86,
+      "winRatePct": 61.1,
+      "profitFactor": 0.84,
+      "avgTradePct": -0.287
+    },
+    "CAPITULATION_FLIP": {
+      "trades": 78,
+      "wins": 21,
+      "netPnlPct": -84.26,
+      "winRatePct": 26.9,
+      "profitFactor": 0.51,
+      "avgTradePct": -1.08
+    },
+    "STRONG_LONG": {
+      "trades": 51,
+      "wins": 28,
+      "netPnlPct": -15.27,
+      "winRatePct": 54.9,
+      "profitFactor": 0.7,
+      "avgTradePct": -0.299
+    },
+    "STRONG_SHORT": {
+      "trades": 22,
+      "wins": 15,
+      "netPnlPct": -32.52,
+      "winRatePct": 68.2,
+      "profitFactor": 0.61,
+      "avgTradePct": -1.478
+    }
+  },
+  "top10": [
+    {
+      "symbol": "FORMUSDT",
+      "trades": 6,
+      "winRatePct": 100,
+      "profitFactor": 99,
+      "netPnlPct": 16.52,
+      "maxDdPct": 0
+    },
+    {
+      "symbol": "BRUSDT",
+      "trades": 4,
+      "winRatePct": 100,
+      "profitFactor": 99,
+      "netPnlPct": 11.59,
+      "maxDdPct": 0
+    },
+    {
+      "symbol": "BTWUSDT",
+      "trades": 8,
+      "winRatePct": 75,
+      "profitFactor": 1.62,
+      "netPnlPct": 11.33,
+      "maxDdPct": 15.37
+    },
+    {
+      "symbol": "LITUSDT",
+      "trades": 3,
+      "winRatePct": 66.7,
+      "profitFactor": 4.37,
+      "netPnlPct": 9.4,
+      "maxDdPct": 2.82
+    },
+    {
+      "symbol": "RECALLUSDT",
+      "trades": 5,
+      "winRatePct": 100,
+      "profitFactor": 99,
+      "netPnlPct": 8.34,
+      "maxDdPct": 0
+    },
+    {
+      "symbol": "PIEVERSEUSDT",
+      "trades": 2,
+      "winRatePct": 100,
+      "profitFactor": 99,
+      "netPnlPct": 7.88,
+      "maxDdPct": 0
+    },
+    {
+      "symbol": "HUSDT",
+      "trades": 2,
+      "winRatePct": 100,
+      "profitFactor": 99,
+      "netPnlPct": 7.58,
+      "maxDdPct": 0
+    },
+    {
+      "symbol": "AINUSDT",
+      "trades": 9,
+      "winRatePct": 55.6,
+      "profitFactor": 1.95,
+      "netPnlPct": 6.47,
+      "maxDdPct": 4.95
+    },
+    {
+      "symbol": "CCUSDT",
+      "trades": 4,
+      "winRatePct": 100,
+      "profitFactor": 99,
+      "netPnlPct": 5.72,
+      "maxDdPct": 0
+    },
+    {
+      "symbol": "CKBUSDT",
+      "trades": 6,
+      "winRatePct": 66.7,
+      "profitFactor": 1.85,
+      "netPnlPct": 5.12,
+      "maxDdPct": 3.83
+    }
+  ],
+  "bottom10": [
+    {
+      "symbol": "EVAAUSDT",
+      "trades": 9,
+      "winRatePct": 33.3,
+      "profitFactor": 0.6,
+      "netPnlPct": -46.63,
+      "maxDdPct": 63.07
+    },
+    {
+      "symbol": "ICNTUSDT",
+      "trades": 7,
+      "winRatePct": 14.3,
+      "profitFactor": 0.04,
+      "netPnlPct": -27.48,
+      "maxDdPct": 27.48
+    },
+    {
+      "symbol": "OUSDT",
+      "trades": 11,
+      "winRatePct": 36.4,
+      "profitFactor": 0.43,
+      "netPnlPct": -27.45,
+      "maxDdPct": 35.55
+    },
+    {
+      "symbol": "JCTUSDT",
+      "trades": 6,
+      "winRatePct": 33.3,
+      "profitFactor": 0.28,
+      "netPnlPct": -17.97,
+      "maxDdPct": 21.38
+    },
+    {
+      "symbol": "HOMEUSDT",
+      "trades": 6,
+      "winRatePct": 33.3,
+      "profitFactor": 0.02,
+      "netPnlPct": -15.38,
+      "maxDdPct": 15.38
+    },
+    {
+      "symbol": "SKYAIUSDT",
+      "trades": 15,
+      "winRatePct": 46.7,
+      "profitFactor": 0.72,
+      "netPnlPct": -14.45,
+      "maxDdPct": 23.21
+    },
+    {
+      "symbol": "AIOUSDT",
+      "trades": 6,
+      "winRatePct": 16.7,
+      "profitFactor": 0.02,
+      "netPnlPct": -12.29,
+      "maxDdPct": 12.29
+    },
+    {
+      "symbol": "MMTUSDT",
+      "trades": 6,
+      "winRatePct": 33.3,
+      "profitFactor": 0.16,
+      "netPnlPct": -11.76,
+      "maxDdPct": 11.76
+    },
+    {
+      "symbol": "BARDUSDT",
+      "trades": 5,
+      "winRatePct": 20,
+      "profitFactor": 0.07,
+      "netPnlPct": -10.45,
+      "maxDdPct": 11.2
+    },
+    {
+      "symbol": "ESPORTSUSDT",
+      "trades": 2,
+      "winRatePct": 0,
+      "profitFactor": 0,
+      "netPnlPct": -10.12,
+      "maxDdPct": 10.12
+    }
+  ]
+}

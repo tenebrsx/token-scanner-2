@@ -40,6 +40,44 @@ async function runPool(items, concurrency, fn) {
   return results;
 }
 
+async function fetchKlinesPaginated(fBase, symbol, barsNeeded, timeoutMs = 12000) {
+  const MAX_PER_REQ = 1500;
+  let remaining = barsNeeded;
+  let endTime = null;
+  const chunks = [];
+
+  while (remaining > 0) {
+    const limit = Math.min(MAX_PER_REQ, remaining);
+    const qs = `symbol=${symbol}&interval=15m&limit=${limit}${endTime ? `&endTime=${endTime}` : ''}`;
+    const raw = await fetchJson(`${fBase}/klines?${qs}`, timeoutMs);
+    if (!Array.isArray(raw) || raw.length === 0) break;
+    chunks.unshift(raw);
+    if (raw.length < limit) break;
+    endTime = Number(raw[0][0]) - 1;
+    remaining -= raw.length;
+  }
+
+  const seen = new Set();
+  const candles = [];
+  for (const chunk of chunks) {
+    for (const k of chunk) {
+      const t = Number(k[0]);
+      if (seen.has(t)) continue;
+      seen.add(t);
+      candles.push({
+        time: t,
+        open: Number(k[1]),
+        high: Number(k[2]),
+        low: Number(k[3]),
+        close: Number(k[4]),
+        volume: Number(k[5])
+      });
+    }
+  }
+  candles.sort((a, b) => a.time - b.time);
+  return candles;
+}
+
 export async function runUniverseBacktest({
   targetTokens = 200,
   days = 14,
@@ -49,7 +87,7 @@ export async function runUniverseBacktest({
   saveReport = true
 } = {}) {
   const fBase = CONFIG.endpoints.binanceFuturesBase;
-  const barsNeeded = Math.min(1500, days * 24 * 4); // 14d * 96 = 1344 bars
+  const barsNeeded = days * 24 * 4; // 96 x 15m bars per day (e.g. 30d = 2,880 bars)
 
   console.log(`\nFetching Binance Futures universe for ${targetTokens} low/mid-cap alpha alts (${days}d / ${barsNeeded} x 15m bars)...`);
   const tickers = await fetchJson(`${fBase}/ticker/24hr`);
@@ -73,18 +111,8 @@ export async function runUniverseBacktest({
 
   const reports = await runPool(candidates, concurrency, async (cand) => {
     try {
-      const url = `${fBase}/klines?symbol=${cand.symbol}&interval=15m&limit=${barsNeeded}`;
-      const raw = await fetchJson(url, 12000);
-      if (!Array.isArray(raw) || raw.length < 120) return null;
-
-      const candles = raw.map((k) => ({
-        time: Number(k[0]),
-        open: Number(k[1]),
-        high: Number(k[2]),
-        low: Number(k[3]),
-        close: Number(k[4]),
-        volume: Number(k[5])
-      }));
+      const candles = await fetchKlinesPaginated(fBase, cand.symbol, barsNeeded, 12000);
+      if (candles.length < 120) return null;
 
       const bt = runBacktestOnCandles(cand.symbol, candles, { feeAndSlippagePct });
       completed++;

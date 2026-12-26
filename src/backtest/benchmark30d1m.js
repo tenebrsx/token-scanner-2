@@ -10,15 +10,14 @@
  * This script:
  *   - Stage A: Downloads 30 days of real 1-minute Perp + Spot klines for every rotating Top-18 coin
  *              into resumable per-coin cache `/tmp/token_scanner_30d_1m_coins/<SYM>.json` with strict
- *              Binance rate-limit throttling (pauses whenever x-mbx-used-weight-1m >= 1050 so live
- *              scanner never gets 418 IP-banned).
+ *              Binance rate-limit throttling & 429/418 backoff (never caches empty 0-bar failures).
  *   - Stage B: Replays every single minute (~43,200 minutes) with ZERO look-ahead bias:
  *              * Roster at minute `t` comes strictly from `prev15Bucket`
  *              * Completed 15m candles end at `prev15Bucket`, live partial candle built strictly from 1m bars <= `t`
  *              * OI, Whale, Retail come strictly from `prev1h` completed bucket
  *              * Mark/Index & BTC RS come strictly from `prev15Bucket`
- *              * SL-first conservative grading on 1m High/Low, 0.12% fee+slippage, $1,000 start / $100 margin x 3x
- *              * Zero confirmation buffer (matching live Wallet B)
+ *              * Exact 8h funding settlement PnL + 0.12% fee+slippage + 0.20% slippage stress column
+ *              * Includes Vanilla Wallet A, Live Wallet B, Full Stack, Watchlist Sniper, and Champion stacks
  *
  * Completely isolated from live Wallet A and Wallet B.
  * Usage: node src/backtest/benchmark30d1m.js [feePct=0.12]
@@ -34,7 +33,7 @@ const MAX_HOLD_1M = 480; // 8 hours
 const TP1_SCALE_OUT_PCT = 0.5;
 const START_BALANCE = 1000;
 const MARGIN_USD = 100;
-const NOTIONAL_USD = 300;
+const LEVERAGE = 3;
 const FEE_PCT = Number(process.argv[2] || 0.12);
 
 const META_PATH = '/tmp/token_scanner_30d_meta.json';
@@ -46,30 +45,35 @@ const COIN_1M_DIR = '/tmp/token_scanner_30d_1m_coins';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let rateLimitBackoffUntil = 0;
 
-async function fetchJsonWithRetry(url, retries = 5) {
+async function fetchJsonWithRetry(url, retries = 12) {
   for (let attempt = 0; attempt <= retries; attempt++) {
     const waitGlobal = rateLimitBackoffUntil - Date.now();
     if (waitGlobal > 0) await sleep(waitGlobal);
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 14000);
+    const timer = setTimeout(() => controller.abort(), 16000);
     try {
       const res = await fetch(url, { signal: controller.signal });
       const usedWeight = Number(res.headers.get('x-mbx-used-weight-1m') || 0);
-      if (usedWeight >= 1050) {
-        rateLimitBackoffUntil = Math.max(rateLimitBackoffUntil, Date.now() + 14000);
+      if (usedWeight >= 900) {
+        rateLimitBackoffUntil = Math.max(rateLimitBackoffUntil, Date.now() + 20000);
       }
       if (res.status === 429 || res.status === 418) {
         const retryAfter = Number(res.headers.get('retry-after') || 0);
-        const pauseMs = Math.max(retryAfter * 1000, 20000 * (attempt + 1));
+        const pauseMs = Math.max(retryAfter * 1000 + 2000, Math.min(180000, 30000 * (attempt + 1)));
+        console.log(`  [rate-limit ${res.status}] pausing ${(pauseMs / 1000).toFixed(0)}s (usedWeight=${usedWeight})...`);
         rateLimitBackoffUntil = Math.max(rateLimitBackoffUntil, Date.now() + pauseMs);
         await sleep(pauseMs);
+        continue;
+      }
+      if (res.status >= 500) {
+        await sleep(3000 * (attempt + 1));
         continue;
       }
       if (!res.ok) return null;
       return await res.json();
     } catch {
-      if (attempt < retries) await sleep(1000 * (attempt + 1));
+      if (attempt < retries) await sleep(2000 * (attempt + 1));
     } finally {
       clearTimeout(timer);
     }
@@ -82,9 +86,14 @@ async function fetch1mRange(urlBase, symbol, startTs, endTs) {
   const out = [];
   let cursor = startTs;
   const maxPerCall = 1000;
+  let failed = false;
   while (cursor <= endTs) {
     const url = `${urlBase}?symbol=${symbol}&interval=1m&startTime=${cursor}&endTime=${endTs}&limit=${maxPerCall}`;
     const raw = await fetchJsonWithRetry(url);
+    if (raw === null) {
+      failed = true;
+      break;
+    }
     if (!Array.isArray(raw) || !raw.length) break;
     for (const k of raw) {
       out.push([
@@ -100,7 +109,7 @@ async function fetch1mRange(urlBase, symbol, startTs, endTs) {
     const lastTs = Number(raw.at(-1)[0]);
     if (raw.length < maxPerCall || lastTs <= cursor) break;
     cursor = lastTs + 60_000;
-    await sleep(80);
+    await sleep(180);
   }
   const seen = new Set();
   const dedup = [];
@@ -111,7 +120,7 @@ async function fetch1mRange(urlBase, symbol, startTs, endTs) {
     }
   }
   dedup.sort((a, b) => a[0] - b[0]);
-  return dedup;
+  return { bars: dedup, failed };
 }
 
 function computeTakerWindowPct(bars, endIdx, lookback) {
@@ -168,12 +177,20 @@ async function main() {
   const fBase = CONFIG.endpoints.binanceFuturesBase;
   const sBase = CONFIG.endpoints.binanceSpotBase;
 
-  // Stage A: Resumable 30d 1m Perp + Spot download
+  // Stage A: Resumable 30d 1m Perp + Spot download (skip only valid >=1000-bar caches)
   const missing = [];
   for (const sym of rotatingSymbols) {
-    try { await fs.access(path.join(COIN_1M_DIR, `${sym}.json`)); } catch { missing.push(sym); }
+    const p = path.join(COIN_1M_DIR, `${sym}.json`);
+    try {
+      const st = await fs.stat(p);
+      if (st.size < 5000) {
+        missing.push(sym);
+      }
+    } catch {
+      missing.push(sym);
+    }
   }
-  console.log(`[30d 1m Stage A] ${rotatingSymbols.length - missing.length}/${rotatingSymbols.length} coins cached, fetching ${missing.length} remaining...`);
+  console.log(`[30d 1m Stage A] ${rotatingSymbols.length - missing.length}/${rotatingSymbols.length} valid coins cached, fetching ${missing.length} remaining...`);
 
   if (missing.length) {
     const spotInfo = await fetchJsonWithRetry(`${sBase}/exchangeInfo`);
@@ -182,21 +199,35 @@ async function main() {
     );
 
     let done = 0;
+    let saved = 0;
+    let skippedFail = 0;
     const t0 = Date.now();
     for (const sym of missing) {
-      const perp1m = await fetch1mRange(`${fBase}/klines`, sym, startTs - 15 * 60_000, endTs);
-      const spot1m = spotSet.has(sym)
+      const perpRes = await fetch1mRange(`${fBase}/klines`, sym, startTs - 15 * 60_000, endTs);
+      if (perpRes.failed || perpRes.bars.length < 1000) {
+        skippedFail++;
+        done++;
+        console.log(`  [warn] ${sym} incomplete (perp=${perpRes.bars.length}, failed=${perpRes.failed}) — NOT cached`);
+        await sleep(500);
+        continue;
+      }
+      const spotRes = spotSet.has(sym)
         ? await fetch1mRange(`${sBase}/klines`, sym, startTs - 15 * 60_000, endTs)
-        : [];
-      await fs.writeFile(path.join(COIN_1M_DIR, `${sym}.json`), JSON.stringify({ perp1m, spot1m }), 'utf8');
+        : { bars: [], failed: false };
+      await fs.writeFile(
+        path.join(COIN_1M_DIR, `${sym}.json`),
+        JSON.stringify({ perp1m: perpRes.bars, spot1m: spotRes.bars }),
+        'utf8'
+      );
+      saved++;
       done++;
       if (done % 5 === 0 || done === missing.length) {
         const elapsedMin = (Date.now() - t0) / 60_000;
         const ratePerMin = done / Math.max(0.01, elapsedMin);
         const etaMin = ((missing.length - done) / Math.max(0.01, ratePerMin)).toFixed(1);
-        console.log(`  1m download: ${done}/${missing.length} (${sym}, perp=${perp1m.length}, spot=${spot1m.length}) | ETA ~${etaMin}m`);
+        console.log(`  1m download: ${done}/${missing.length} (saved=${saved}, fail=${skippedFail}, ${sym}, perp=${perpRes.bars.length}, spot=${spotRes.bars.length}) | ETA ~${etaMin}m`);
       }
-      await sleep(150);
+      await sleep(250);
     }
   }
 
@@ -332,31 +363,56 @@ async function main() {
       pumpAgeLegs: change24hPct > 60 ? 3 : change24hPct > 25 ? 2 : 1
     });
 
-    return { ev, b1, change24hPct, oiUsd, oiChangePct, oiDivergenceBearish, spotCvdSlope, fundingRate };
+    const slice48 = candles15.slice(-48);
+    let low48 = Infinity;
+    for (const c of slice48) if (c.low < low48) low48 = c.low;
+    const atr = ev.metrics?.volRegime?.atr || price * 0.015;
+    const distToLowAtr = (price - low48) / Math.max(atr, price * 0.005);
+    const vwap = ev.metrics?.vwap || 0;
+
+    return { ev, b1, change24hPct, oiUsd, oiChangePct, oiDivergenceBearish, spotCvdSlope, fundingRate, nextFundingTimeMs, distToLowAtr, atr, vwap };
   }
 
   const configs = [
-    { name: '1. VANILLA WALLET A (30-Day 1m Baseline)', fixLong: false, minOi: 0, capLongs: false, useMain: true, useWatchlist: false },
-    { name: '2. LIVE WALLET B (Fixed STRONG_LONG OI>=10% + 1.8x Long SL)', fixLong: true, minOi: 10, capLongs: true, useMain: true, useWatchlist: false },
-    { name: '3. FIXED STRONG_LONG (No OI gate + 1.8x Long SL)', fixLong: true, minOi: 0, capLongs: true, useMain: true, useWatchlist: false },
-    { name: '4. FULL STACK (Live Wallet B + Watchlist Sniper)', fixLong: true, minOi: 10, capLongs: true, useMain: true, useWatchlist: true },
-    { name: '5. WATCHLIST SNIPER ONLY (Standalone Mean Reversion)', fixLong: false, minOi: 0, capLongs: false, useMain: false, useWatchlist: true }
+    { name: '1. VANILLA WALLET A (Baseline, Pure SL/TP)', fixLong: false, minOi: 0, capLongs: false, useMain: true, useWatchlist: false, thesisMode: 'NONE', floorGuard: false, breadthSs: false, fundUnwind: false, posFundPre: false, profitLock: false, tierSize: false },
+    { name: '2. LIVE WALLET B CORE (#2 Fixed STRONG_LONG + 1.8x Long SL + All Thesis)', fixLong: true, minOi: 10, capLongs: true, useMain: true, useWatchlist: false, thesisMode: 'ALL', floorGuard: false, breadthSs: false, fundUnwind: false, posFundPre: false, profitLock: false, tierSize: false },
+    { name: '3. FULL STACK LIVE (#2 + Watchlist Sniper + All Thesis)', fixLong: true, minOi: 10, capLongs: true, useMain: true, useWatchlist: true, thesisMode: 'ALL', floorGuard: false, breadthSs: false, fundUnwind: false, posFundPre: false, profitLock: false, tierSize: false },
+    { name: '4. FULL STACK PURE SL/TP (#2 + Watchlist Sniper, No Thesis)', fixLong: true, minOi: 10, capLongs: true, useMain: true, useWatchlist: true, thesisMode: 'NONE', floorGuard: false, breadthSs: false, fundUnwind: false, posFundPre: false, profitLock: false, tierSize: false },
+    { name: '5. WATCHLIST SNIPER ONLY (Standalone + Thesis)', fixLong: false, minOi: 0, capLongs: false, useMain: false, useWatchlist: true, thesisMode: 'ALL', floorGuard: false, breadthSs: false, fundUnwind: false, posFundPre: false, profitLock: false, tierSize: false },
+    { name: '6. CHAMPION FLAT ($100x3x: Sel.Thesis + Floor + Breadth>70 + FundUnwind + PosFundPre + ProfitLock)', fixLong: true, minOi: 10, capLongs: true, useMain: true, useWatchlist: true, thesisMode: 'SELECTIVE', floorGuard: true, breadthSs: true, fundUnwind: true, posFundPre: true, profitLock: true, tierSize: false, capShortSl8: false, compound: false },
+    { name: '7. CHAMPION FLAT + CAP SHORT SL <= 8%', fixLong: true, minOi: 10, capLongs: true, useMain: true, useWatchlist: true, thesisMode: 'SELECTIVE', floorGuard: true, breadthSs: true, fundUnwind: true, posFundPre: true, profitLock: true, tierSize: false, capShortSl8: true, compound: false },
+    { name: '8. WALLET C: CHAMPION + 10% COMP (CAP $250) + CAP SHORT SL <= 8%', fixLong: true, minOi: 10, capLongs: true, useMain: true, useWatchlist: true, thesisMode: 'SELECTIVE', floorGuard: true, breadthSs: true, fundUnwind: true, posFundPre: true, profitLock: true, tierSize: false, capShortSl8: true, compound: true }
   ];
+
+  // Index funding settlement timestamps per symbol for O(1) exact 8h funding PnL lookup
+  const fundingByTime = new Map();
+  for (const [sym, ctx] of symCtx.entries()) {
+    const fMap = new Map();
+    for (const f of ctx.enr.fundingArr || []) {
+      const aligned = Math.floor(f.time / 60_000) * 60_000;
+      fMap.set(aligned, f.rate);
+    }
+    fundingByTime.set(sym, fMap);
+  }
 
   const states = configs.map((cfg) => ({
     cfg,
     open: new Map(),
     closed: [],
     realizedUsd: 0,
+    totalFundingUsd: 0,
     peakEquity: START_BALANCE,
     maxDd: 0,
     skippedNoMargin: 0,
-    dailyEquity: {},
+    dailyPnl: {},
     perCoinUsd: {}
   }));
 
   const watchlist = new Map();
   const cooldownUntil = new Map();
+  const fundArmed = new Map();
+  const fundCooldown = new Map();
+  const posPreCooldown = new Map();
 
   for (let i = 0; i < timeline1m.length; i++) {
     const ts = timeline1m[i];
@@ -369,6 +425,17 @@ async function main() {
       return evalCache.get(sym);
     };
 
+    let greenCnt = 0;
+    let validCnt = 0;
+    for (const sym of top18) {
+      const r = getEval(sym);
+      if (!r) continue;
+      validCnt++;
+      if (r.change24hPct > 0) greenCnt++;
+    }
+    const breadthGreenPct = validCnt > 0 ? (greenCnt / validCnt) * 100 : 50;
+
+    // Watchlist Sniper arm
     for (const sym of top18) {
       if (watchlist.has(sym) || (cooldownUntil.get(sym) || 0) > ts) continue;
       const r = getEval(sym);
@@ -377,6 +444,57 @@ async function main() {
       const z = r.ev.metrics?.zScore ?? 0;
       if (code === 'SQUEEZE_TRAP' || code === 'NEAR_EXHAUSTION' || (r.change24hPct >= 20 && z >= 2.0)) {
         watchlist.set(sym, { armedTs: ts, peakPrice: r.b1[2], peakTs: ts, peakOi: r.oiUsd || 0 });
+      }
+    }
+
+    // Negative Post-Funding Unwind arm
+    for (const sym of top18) {
+      const fRate = fundingByTime.get(sym)?.get(ts);
+      if (fRate !== undefined && fRate <= -0.0005 && (fundCooldown.get(sym) || 0) <= ts) {
+        const r = getEval(sym);
+        if (r) fundArmed.set(sym, { settledTs: ts, payoutPrice: r.b1[4], payoutHigh: r.b1[2], rate: fRate });
+      }
+    }
+
+    const fundUnwindSignals = [];
+    for (const [sym, fa] of [...fundArmed.entries()]) {
+      const minsSince = (ts - fa.settledTs) / 60_000;
+      if (minsSince > 25) { fundArmed.delete(sym); continue; }
+      const r = getEval(sym);
+      if (!r) continue;
+      if (r.b1[2] > fa.payoutHigh) fa.payoutHigh = r.b1[2];
+      if (minsSince < 2) continue;
+      const price = r.b1[4];
+      const notVetoed = r.ev.state.code !== 'SQUEEZE_TRAP' && (!r.ev.vetoes || r.ev.vetoes.length === 0);
+      if (notVetoed && r.spotCvdSlope <= -10 && price < fa.payoutPrice * 0.996 && (r.vwap <= 0 || price > r.vwap * 0.98)) {
+        const sl = Number((fa.payoutHigh + r.atr * 0.5).toPrecision(6));
+        const slDistPct = ((sl - price) / price) * 100;
+        if (slDistPct >= 1.2 && slDistPct <= 6.0) {
+          fundUnwindSignals.push({ sym, entry: price, sl, tp1: Number((price - r.atr * 1.5).toPrecision(6)), tp2: Number((price - r.atr * 3.2).toPrecision(6)), atr: r.atr });
+          fundArmed.delete(sym);
+          fundCooldown.set(sym, ts + 4 * 60 * 60 * 1000);
+        }
+      }
+    }
+
+    // Positive Pre-Funding Unwind (T-20m to T-2m before 8h clock when funding >= +0.05%)
+    const posFundPreSignals = [];
+    for (const sym of top18) {
+      if ((posPreCooldown.get(sym) || 0) > ts) continue;
+      const r = getEval(sym);
+      if (!r) continue;
+      const minsToFunding = (r.nextFundingTimeMs - ts) / 60_000;
+      if (minsToFunding >= 2 && minsToFunding <= 20 && r.fundingRate >= 0.0005 && r.spotCvdSlope <= -12 && r.b1[4] < r.b1[1]) {
+        const notVetoed = r.ev.state.code !== 'SQUEEZE_TRAP' && (!r.ev.vetoes || r.ev.vetoes.length === 0);
+        if (notVetoed && r.distToLowAtr >= 1.0) {
+          const price = r.b1[4];
+          const sl = Number((r.b1[2] + r.atr * 1.2).toPrecision(6));
+          const slDistPct = ((sl - price) / price) * 100;
+          if (slDistPct >= 1.2 && slDistPct <= 6.0) {
+            posFundPreSignals.push({ sym, entry: price, sl, tp1: Number((price - r.atr * 1.5).toPrecision(6)), tp2: Number((price - r.atr * 3.2).toPrecision(6)), atr: r.atr });
+            posPreCooldown.set(sym, ts + 4 * 60 * 60 * 1000);
+          }
+        }
       }
     }
 
@@ -413,7 +531,7 @@ async function main() {
         const tp1DistPct = ((price - tp1) / price) * 100;
         if (slDistPct >= 1.2 && slDistPct <= 8.0 && tp1DistPct >= 1.5) {
           const tp2 = Number(Math.max(price * 0.7, Math.min(vwap - atr * 1.5, price - (sl - price) * 1.8)).toPrecision(6));
-          watchlistSignals.push({ sym, entry: price, sl, tp1, tp2 });
+          watchlistSignals.push({ sym, entry: price, sl, tp1, tp2, atr });
           watchlist.delete(sym);
           cooldownUntil.set(sym, ts + 4 * 60 * 60 * 1000);
         }
@@ -421,7 +539,7 @@ async function main() {
     }
 
     for (const st of states) {
-      const { fixLong, minOi, capLongs, useMain, useWatchlist } = st.cfg;
+      const { fixLong, minOi, capLongs, useMain, useWatchlist, thesisMode, floorGuard, breadthSs, fundUnwind, posFundPre, profitLock, tierSize, capShortSl8, compound } = st.cfg;
 
       for (const [sym, tr] of [...st.open.entries()]) {
         const ctx = symCtx.get(sym);
@@ -432,6 +550,19 @@ async function main() {
         tr.mins++;
         tr.lastPrice = b1[4];
 
+        const favPrice = isShort ? b1[3] : b1[2];
+        const favDist = isShort ? (tr.entry - favPrice) : (favPrice - tr.entry);
+        const favAtr = favDist / Math.max(tr.atr, tr.entry * 0.005);
+        if (favAtr > tr.mfeAtr) tr.mfeAtr = favAtr;
+
+        // Book exact 8h funding settlement if an open position crosses a settlement minute
+        const fRate = fundingByTime.get(sym)?.get(ts);
+        if (fRate !== undefined && fRate !== 0) {
+          const remMult = tr.tp1Done ? (1 - TP1_SCALE_OUT_PCT) : 1.0;
+          const fPnlPct = (isShort ? fRate : -fRate) * 100 * remMult;
+          tr.fundingPnlPct = (tr.fundingPnlPct || 0) + fPnlPct;
+        }
+
         const slHit = isShort ? b1[2] >= tr.sl : b1[3] <= tr.sl;
         const tp1Hit = !tr.tp1Done && (isShort ? b1[3] <= tr.tp1 : b1[2] >= tr.tp1);
         const tp2Hit = isShort ? b1[3] <= tr.tp2 : b1[2] >= tr.tp2;
@@ -439,7 +570,7 @@ async function main() {
         let exitReason = null;
         if (slHit) {
           exitPrice = tr.sl;
-          exitReason = tr.tp1Done ? 'BE_STOP' : 'HARD_SL';
+          exitReason = tr.lockActive ? 'PROFIT_LOCK' : (tr.tp1Done ? 'BE_STOP' : (tr.trailed ? 'TRAIL_STOP' : 'HARD_SL'));
         } else if (tp2Hit) {
           exitPrice = tr.tp2;
           exitReason = 'TP2_HIT';
@@ -448,7 +579,64 @@ async function main() {
             tr.tp1Done = true;
             tr.sl = tr.entry;
           }
-          if (tr.mins >= MAX_HOLD_1M) {
+
+          if (profitLock && tr.tp1Done && !tr.lockActive && tr.mfeAtr >= 2.2) {
+            const lockSl = isShort ? (tr.entry - tr.atr * 1.0) : (tr.entry + tr.atr * 1.0);
+            if ((isShort && lockSl < tr.sl) || (!isShort && lockSl > tr.sl)) {
+              tr.sl = Number(lockSl.toPrecision(6));
+              tr.lockActive = true;
+            }
+          }
+
+          if (thesisMode === 'ALL' || thesisMode === 'SELECTIVE') {
+            const evRes = getEval(sym);
+            const liveState = evRes?.ev?.state?.code;
+            if (liveState) {
+              const spotCvd = evRes.ev.metrics?.spotCvdSlope ?? 0;
+              const struct = evRes.ev.metrics?.structure || {};
+              const curPnlPct = calcLegPnlPct(tr.dir, tr.entry, b1[4]);
+
+              const immediateKill =
+                liveState === 'FORCE_EXIT' ||
+                (isShort && liveState === 'SQUEEZE_TRAP');
+
+              if (immediateKill) {
+                exitPrice = b1[4];
+                exitReason = liveState === 'SQUEEZE_TRAP' ? 'SQUEEZE_EXIT' : 'FORCE_EXIT';
+              } else if (thesisMode === 'ALL' || tr.state === 'WATCHLIST_SHORT') {
+                const opposingSignal = isShort
+                  ? (liveState === 'CAPITULATION_FLIP' || liveState === 'STRONG_LONG' || (curPnlPct < -0.5 && struct.bosBullish && spotCvd >= 12))
+                  : (liveState === 'FLIP_SHORT' || liveState === 'STRONG_SHORT' || (curPnlPct < -0.5 && struct.chochBearish && spotCvd <= -12));
+
+                if (opposingSignal) {
+                  tr.invalidStreak = (tr.invalidStreak || 0) + 1;
+                  if (tr.invalidStreak >= 2) {
+                    exitPrice = b1[4];
+                    exitReason = 'THESIS_DEAD';
+                  }
+                } else {
+                  tr.invalidStreak = 0;
+                }
+              }
+
+              if (thesisMode === 'ALL' && exitPrice === null && !isShort && curPnlPct >= 1.0) {
+                if (liveState === 'NEAR_EXHAUSTION' && spotCvd <= -4) {
+                  tr.exhaustStreak = (tr.exhaustStreak || 0) + 1;
+                  if (tr.exhaustStreak >= 2) {
+                    const trailLevel = Number(Math.max(tr.entry, struct.lastHigherLow || tr.entry).toPrecision(6));
+                    if (trailLevel > tr.sl && trailLevel < b1[4]) {
+                      tr.sl = trailLevel;
+                      tr.trailed = true;
+                    }
+                  }
+                } else {
+                  tr.exhaustStreak = 0;
+                }
+              }
+            }
+          }
+
+          if (exitPrice === null && tr.mins >= MAX_HOLD_1M) {
             exitPrice = b1[4];
             exitReason = 'TIME_EXIT';
           }
@@ -458,42 +646,71 @@ async function main() {
             ? calcLegPnlPct(tr.dir, tr.entry, tr.tp1) * TP1_SCALE_OUT_PCT +
               calcLegPnlPct(tr.dir, tr.entry, exitPrice) * (1 - TP1_SCALE_OUT_PCT)
             : calcLegPnlPct(tr.dir, tr.entry, exitPrice);
-          const net = Number((gross - FEE_PCT).toFixed(3));
-          const usd = Number(((net / 100) * NOTIONAL_USD).toFixed(2));
+          const fundingPct = tr.fundingPnlPct || 0;
+          const net = Number((gross + fundingPct - FEE_PCT).toFixed(3));
+          const usd = Number(((net / 100) * tr.notional).toFixed(2));
+          const fundUsd = Number(((fundingPct / 100) * tr.notional).toFixed(2));
           st.realizedUsd = Number((st.realizedUsd + usd).toFixed(2));
-          st.closed.push({ symbol: sym, state: tr.state, dir: tr.dir, exitReason, net, usd });
+          st.totalFundingUsd = Number((st.totalFundingUsd + fundUsd).toFixed(2));
+          const day = new Date(ts).toISOString().slice(0, 10);
+          st.dailyPnl[day] = Number(((st.dailyPnl[day] || 0) + usd).toFixed(2));
+          st.closed.push({ symbol: sym, state: tr.state, dir: tr.dir, exitReason, net, usd, fundUsd, notional: tr.notional });
           st.perCoinUsd[sym] = Number(((st.perCoinUsd[sym] || 0) + usd).toFixed(2));
           st.open.delete(sym);
         }
       }
 
-      if (useWatchlist) {
-        for (const sig of watchlistSignals) {
-          if (st.open.has(sig.sym)) continue;
-          if (START_BALANCE + st.realizedUsd - st.open.size * MARGIN_USD < MARGIN_USD) {
-            st.skippedNoMargin++;
-            continue;
-          }
-          st.open.set(sig.sym, {
-            state: 'WATCHLIST_SHORT',
-            dir: 'SHORT',
-            entry: sig.entry,
-            lastPrice: sig.entry,
-            sl: sig.sl,
-            tp1: sig.tp1,
-            tp2: sig.tp2,
-            tp1Done: false,
-            mins: 0
-          });
+      const usedMargin = () => {
+        let m = 0;
+        for (const t of st.open.values()) m += t.margin;
+        return m;
+      };
+
+      const tryOpen = (sym, stateName, dir, entry, sl, tp1, tp2, atr) => {
+        if (st.open.has(sym)) return;
+        let margin = MARGIN_USD;
+        if (compound) {
+          const curEq = START_BALANCE + st.realizedUsd;
+          margin = Math.max(60, Math.min(250, Number((curEq * 0.10).toFixed(2))));
+        } else if (tierSize && (stateName === 'FLIP_SHORT' || stateName === 'STRONG_SHORT')) {
+          margin = MARGIN_USD * 1.25;
         }
-      }
+        if (START_BALANCE + st.realizedUsd - usedMargin() < margin) {
+          st.skippedNoMargin++;
+          return;
+        }
+        st.open.set(sym, {
+          state: stateName,
+          dir,
+          entry,
+          lastPrice: entry,
+          sl,
+          tp1,
+          tp2,
+          atr: atr || entry * 0.015,
+          tp1Done: false,
+          lockActive: false,
+          mfeAtr: 0,
+          trailed: false,
+          invalidStreak: 0,
+          exhaustStreak: 0,
+          fundingPnlPct: 0,
+          mins: 0,
+          margin,
+          notional: margin * LEVERAGE
+        });
+      };
+
+      if (fundUnwind) for (const s of fundUnwindSignals) tryOpen(s.sym, 'FUNDING_UNWIND', 'SHORT', s.entry, s.sl, s.tp1, s.tp2, s.atr);
+      if (posFundPre) for (const s of posFundPreSignals) tryOpen(s.sym, 'POS_FUND_PRE', 'SHORT', s.entry, s.sl, s.tp1, s.tp2, s.atr);
+      if (useWatchlist) for (const s of watchlistSignals) tryOpen(s.sym, 'WATCHLIST_SHORT', 'SHORT', s.entry, s.sl, s.tp1, s.tp2, s.atr);
 
       if (useMain) {
         for (const sym of top18) {
           if (st.open.has(sym)) continue;
           const evRes = getEval(sym);
           if (!evRes) continue;
-          const { ev, b1, oiChangePct, spotCvdSlope, fundingRate } = evRes;
+          const { ev, b1, oiChangePct, spotCvdSlope, fundingRate, distToLowAtr, atr } = evRes;
           const code = ev.state.code;
           if (!ENTRY_STATES.has(code) || !ev.tradePlan?.stopLoss || !ev.tradePlan?.tp1 || !ev.tradePlan?.tp2) continue;
 
@@ -504,28 +721,18 @@ async function main() {
             if (fundingRate > 0.0001) continue;
             if (minOi > 0 && oiChangePct < minOi) continue;
           }
+          if (breadthSs && code === 'STRONG_SHORT' && breadthGreenPct > 70) continue;
+          if (floorGuard && code === 'FLIP_SHORT' && distToLowAtr < 1.0) continue;
 
-          if (START_BALANCE + st.realizedUsd - st.open.size * MARGIN_USD < MARGIN_USD) {
-            st.skippedNoMargin++;
-            continue;
-          }
           let sl = ev.tradePlan.stopLoss;
           const dir = ev.tradePlan.direction;
           if (dir === 'LONG' && capLongs) {
-            const atr = ev.metrics?.volRegime?.atr || b1[4] * 0.015;
             sl = Math.max(sl, b1[4] - atr * 1.8);
           }
-          st.open.set(sym, {
-            state: code,
-            dir,
-            entry: b1[4],
-            lastPrice: b1[4],
-            sl,
-            tp1: ev.tradePlan.tp1,
-            tp2: ev.tradePlan.tp2,
-            tp1Done: false,
-            mins: 0
-          });
+          if (dir === 'SHORT' && capShortSl8) {
+            sl = Math.min(sl, b1[4] * 1.08);
+          }
+          tryOpen(sym, code, dir, b1[4], sl, ev.tradePlan.tp1, ev.tradePlan.tp2, atr);
         }
       }
 
@@ -535,13 +742,12 @@ async function main() {
           ? calcLegPnlPct(t.dir, t.entry, t.tp1) * TP1_SCALE_OUT_PCT +
             calcLegPnlPct(t.dir, t.entry, t.lastPrice) * (1 - TP1_SCALE_OUT_PCT)
           : calcLegPnlPct(t.dir, t.entry, t.lastPrice);
-        uUsd += (raw / 100) * NOTIONAL_USD;
+        uUsd += ((raw + (t.fundingPnlPct || 0)) / 100) * t.notional;
       }
       const eq = Number((START_BALANCE + st.realizedUsd + uUsd).toFixed(2));
       if (eq > st.peakEquity) st.peakEquity = eq;
       const dd = st.peakEquity > 0 ? ((st.peakEquity - eq) / st.peakEquity) * 100 : 0;
       if (dd > st.maxDd) st.maxDd = Number(dd.toFixed(2));
-      if (i % 60 === 0) st.dailyEquity[new Date(ts).toISOString().slice(0, 10)] = eq;
     }
 
     if ((i + 1) % 7200 === 0) {
@@ -549,32 +755,36 @@ async function main() {
     }
   }
 
-  console.log('\n=== 30-DAY 1-MINUTE ZERO-LEAK FULL-ENGINE RESULTS ===');
+  console.log('\n=== 30-DAY 1-MINUTE ZERO-LEAK FULL-ENGINE RESULTS (WITH 8H FUNDING + CHAMPION STACKS) ===');
   for (const st of states) {
-    const wins = st.closed.filter((t) => t.net > 0);
-    const losses = st.closed.filter((t) => t.net <= 0);
-    const gw = wins.reduce((s, t) => s + t.net, 0);
-    const gl = Math.abs(losses.reduce((s, t) => s + t.net, 0));
+    const wins = st.closed.filter((t) => t.usd > 0);
+    const losses = st.closed.filter((t) => t.usd <= 0);
+    const gw = wins.reduce((s, t) => s + t.usd, 0);
+    const gl = Math.abs(losses.reduce((s, t) => s + t.usd, 0));
     let uUsd = 0;
     for (const t of st.open.values()) {
       const raw = t.tp1Done
         ? calcLegPnlPct(t.dir, t.entry, t.tp1) * TP1_SCALE_OUT_PCT +
           calcLegPnlPct(t.dir, t.entry, t.lastPrice) * (1 - TP1_SCALE_OUT_PCT)
         : calcLegPnlPct(t.dir, t.entry, t.lastPrice);
-      uUsd += (raw / 100) * NOTIONAL_USD;
+      uUsd += ((raw + (t.fundingPnlPct || 0)) / 100) * t.notional;
     }
     const endEq = Number((START_BALANCE + st.realizedUsd + uUsd).toFixed(2));
+    const extraSlipUsd = Number(st.closed.reduce((s, t) => s + ((0.20 - FEE_PCT) / 100) * t.notional, 0).toFixed(2));
+    const stress020Eq = Number((endEq - extraSlipUsd).toFixed(2));
     const byState = {};
     const exitReasons = {};
     for (const t of st.closed) {
       exitReasons[t.exitReason] = (exitReasons[t.exitReason] || 0) + 1;
       if (!byState[t.state]) byState[t.state] = { trades: 0, wins: 0, usd: 0 };
       byState[t.state].trades++;
-      if (t.net > 0) byState[t.state].wins++;
+      if (t.usd > 0) byState[t.state].wins++;
       byState[t.state].usd = Number((byState[t.state].usd + t.usd).toFixed(2));
     }
     for (const k of Object.keys(byState)) byState[k].wr = Number(((byState[k].wins / byState[k].trades) * 100).toFixed(1));
     const coins = Object.entries(st.perCoinUsd).sort((a, b) => b[1] - a[1]);
+    const days = Object.values(st.dailyPnl);
+    const greenDays = days.filter((v) => v > 0).length;
 
     console.log(JSON.stringify({
       name: st.cfg.name,
@@ -584,10 +794,16 @@ async function main() {
       winRatePct: Number(((wins.length / Math.max(1, st.closed.length)) * 100).toFixed(1)),
       profitFactor: Number((gw / Math.max(0.01, gl)).toFixed(2)),
       realizedUsd: st.realizedUsd,
+      fundingUsd: st.totalFundingUsd,
       unrealizedUsd: Number(uUsd.toFixed(2)),
       endingEquity: endEq,
       returnPct: Number((((endEq - START_BALANCE) / START_BALANCE) * 100).toFixed(2)),
+      stress020Equity: stress020Eq,
+      stress020ReturnPct: Number((((stress020Eq - START_BALANCE) / START_BALANCE) * 100).toFixed(2)),
       maxDrawdownPct: st.maxDd,
+      greenDays: `${greenDays}/${days.length}`,
+      uniqueCoins: coins.length,
+      profitableCoins: coins.filter(([, v]) => v > 0).length,
       exitReasons,
       byState,
       top5CoinsUsd: coins.slice(0, 5),

@@ -8,6 +8,7 @@ import { evaluateToken } from './src/engine/stateMachine.js';
 import { fetchAndBacktest } from './src/backtest/runner.js';
 import { getPaperScorecard } from './src/backtest/paperLogger.js';
 import { getWalletBScorecard } from './src/backtest/shadowWalletB.js';
+import { getWalletCScorecard } from './src/backtest/shadowWalletC.js';
 import { lookupSingleToken } from './src/exchanges/singleLookup.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -74,6 +75,11 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/paper/b') {
       const scorecardB = await getWalletBScorecard();
       return sendJson(res, 200, scorecardB);
+    }
+
+    if (pathname === '/api/paper/c') {
+      const scorecardC = await getWalletCScorecard();
+      return sendJson(res, 200, scorecardC);
     }
 
     if (pathname === '/api/lookup') {

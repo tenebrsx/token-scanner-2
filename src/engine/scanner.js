@@ -3,6 +3,7 @@ import { evaluateToken } from './stateMachine.js';
 import { dispatchTransitionAlerts } from '../alerts/telegram.js';
 import { recordLiveScan } from '../backtest/paperLogger.js';
 import { recordShadowWalletBScan } from '../backtest/shadowWalletB.js';
+import { recordShadowWalletCScan } from '../backtest/shadowWalletC.js';
 import { CONFIG } from '../config.js';
 
 const previousStateBySymbol = new Map();
@@ -78,8 +79,18 @@ export async function runScan({ source = CONFIG.defaultSource, limit = CONFIG.sc
 
   // Forward-test paper logger: only record real live scans (skip simulator/fallback)
   if (!feed.isFallback && feed.source !== 'sim') {
+    const snapMetaBySymbol = new Map();
+    for (const snap of feed.snapshots) {
+      const c48 = Array.isArray(snap.candles) ? snap.candles.slice(-48) : [];
+      let low48 = 0;
+      if (c48.length) {
+        low48 = Math.min(...c48.map((c) => c.low));
+      }
+      snapMetaBySymbol.set(snap.symbol, { low48, nextFundingTimeMs: snap.nextFundingTimeMs || 0 });
+    }
     recordLiveScan(feed.source, results).catch(() => {});
     recordShadowWalletBScan(feed.source, results).catch(() => {});
+    recordShadowWalletCScan(feed.source, results, { snapMetaBySymbol }).catch(() => {});
   }
 
   scanCache.set(key, { fetchedAt: Date.now(), payload });

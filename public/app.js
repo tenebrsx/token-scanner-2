@@ -1,6 +1,6 @@
 let currentSource = 'mexc';
 let activeView = 'scanner';
-let activeWallet = 'A'; // 'A' = Control (untouched) | 'B' = Shadow Experiment
+let activeWallet = 'A'; // 'A' = Control | 'B' = Shadow | 'C' = Champion Compounding
 let activeFilter = 'ALL';
 let searchQuery = '';
 let pinnedLookupToken = null;
@@ -11,6 +11,7 @@ let paperSyncTimer = null;
 let paperInFlight = false;
 let latestPaperCardA = null;
 let latestPaperCardB = null;
+let latestPaperCardC = null;
 
 // Direct exchange WebSocket state for millisecond-level live ticks
 let priceWs = null;
@@ -94,10 +95,11 @@ function disconnectPriceWs() {
 }
 
 function syncPriceWebSocket() {
-  const base = latestPaperCardA?.wsStreamBase || latestPaperCardB?.wsStreamBase;
+  const base = latestPaperCardA?.wsStreamBase || latestPaperCardB?.wsStreamBase || latestPaperCardC?.wsStreamBase;
   const allOpen = [
     ...(latestPaperCardA?.openTrades || []),
-    ...(latestPaperCardB?.openTrades || [])
+    ...(latestPaperCardB?.openTrades || []),
+    ...(latestPaperCardC?.openTrades || [])
   ];
   if (!base || !allOpen.length || !$('autoRefresh').checked) {
     disconnectPriceWs();
@@ -250,9 +252,10 @@ function updateCardOnTick(card, walletKey, symbol, livePrice) {
 function applyLiveTick(symbol, livePrice, eventMs) {
   const hitA = updateCardOnTick(latestPaperCardA, 'A', symbol, livePrice);
   const hitB = updateCardOnTick(latestPaperCardB, 'B', symbol, livePrice);
+  const hitC = updateCardOnTick(latestPaperCardC, 'C', symbol, livePrice);
   updateLiveBadge(eventMs);
 
-  if ((hitA || hitB) && Date.now() - lastTriggerSyncMs > 1500) {
+  if ((hitA || hitB || hitC) && Date.now() - lastTriggerSyncMs > 1500) {
     lastTriggerSyncMs = Date.now();
     fetchPaperScorecard();
   }
@@ -300,11 +303,27 @@ async function fetchScan(force = false) {
 function renderAbCompareBar() {
   const a = latestPaperCardA;
   const b = latestPaperCardB;
+  const c = latestPaperCardC;
   if (!a || !b) return;
   const wa = a.wallet || { startingBalance: 1000, equity: 1000, returnPct: 0 };
   const wb = b.wallet || { startingBalance: 1000, equity: 1000, returnPct: 0 };
+  const wc = c?.wallet || { startingBalance: 1000, equity: 1000, returnPct: 0, positionMarginUsd: 100, leverage: 3 };
   const clsA = wa.equity > wa.startingBalance ? 'pos' : wa.equity < wa.startingBalance ? 'neg' : '';
   const clsB = wb.equity > wb.startingBalance ? 'pos' : wb.equity < wb.startingBalance ? 'neg' : '';
+  const clsC = wc.equity > wc.startingBalance ? 'pos' : wc.equity < wc.startingBalance ? 'neg' : '';
+
+  const cardCHtml = c ? `
+    <div class="ab-card ${activeWallet === 'C' ? 'active' : ''}" data-pick="C">
+      <div class="ab-top">
+        <span class="ab-title">Wallet C · Champion (10% Comp)</span>
+        <span id="ab-eq-C" class="ab-eq ${clsC}">$${wc.equity.toFixed(2)}</span>
+      </div>
+      <div class="sub-val">
+        Return <strong id="ab-ret-C">${wc.returnPct > 0 ? '+' : ''}${wc.returnPct}%</strong> ·
+        ${c.openCount} open / ${c.closedCount} closed · WR ${c.winRatePct}% (PF ${c.profitFactor}) ·
+        Next: <strong>$${wc.positionMarginUsd}×${wc.leverage}x</strong> · SL≤8% · ${c.profitLocksCount || 0} locks
+      </div>
+    </div>` : '';
 
   $('abCompareBar').innerHTML = `
     <div class="ab-card ${activeWallet === 'A' ? 'active' : ''}" data-pick="A">
@@ -329,6 +348,7 @@ function renderAbCompareBar() {
         Watchlist: <strong>${b.watchlistCount || 0} armed</strong> (${b.watchlistFiresCount || 0} fired) · ${b.thesisExitsCount || 0} thesis exits
       </div>
     </div>
+    ${cardCHtml}
   `;
 
   $('abCompareBar').querySelectorAll('.ab-card').forEach((el) => {
@@ -348,10 +368,11 @@ function setActiveWallet(wKey) {
 }
 
 function renderActiveWalletDetails() {
-  const card = activeWallet === 'B' ? latestPaperCardB : latestPaperCardA;
+  const card = activeWallet === 'C' ? latestPaperCardC : activeWallet === 'B' ? latestPaperCardB : latestPaperCardA;
   if (!card) return;
 
   const isB = activeWallet === 'B';
+  const isC = activeWallet === 'C';
   const started = card.startedAt ? new Date(card.startedAt).toLocaleString() : '—';
   const w = card.wallet || {
     startingBalance: 1000,
@@ -365,9 +386,11 @@ function renderActiveWalletDetails() {
     leverage: 3,
     notionalUsd: 300
   };
-  const label = isB
-    ? `Wallet B (Full Stack): Fixed STRONG_LONG (Spot<90 · Z≥1 · OI≥10% · Fund≤0.01%) · 1.8×ATR Long SL · Watchlist Sniper · thesis exits`
-    : `Wallet A (Control): $${w.startingBalance} start · $${w.positionMarginUsd} margin × ${w.leverage}x ($${w.notionalUsd}/trade)`;
+  const label = isC
+    ? `Wallet C (Champion): 10% Equity Comp ($${w.positionMarginUsd}×${w.leverage}x = $${w.notionalUsd} next · cap $250) · Short SL ≤ 8% · Profit Lock (+1×ATR) · Breadth ${card.lastBreadthGreenPct ?? 50}% · 8h Funding Engines`
+    : isB
+      ? `Wallet B (Full Stack): Fixed STRONG_LONG (Spot<90 · Z≥1 · OI≥10% · Fund≤0.01%) · 1.8×ATR Long SL · Watchlist Sniper · thesis exits`
+      : `Wallet A (Control): $${w.startingBalance} start · $${w.positionMarginUsd} margin × ${w.leverage}x ($${w.notionalUsd}/trade)`;
 
   $('paperMeta').innerHTML = `${label} · Since ${started} <span id="liveTickBadge" class="live-pill ${wsConnected ? '' : 'offline'}"><span class="live-dot"></span>${wsConnected ? 'LIVE WS' : 'REST SYNC'} · ${formatMsTime(Date.now())}</span>`;
 
@@ -376,27 +399,34 @@ function renderActiveWalletDetails() {
   const uCls = w.unrealizedPnlUsd > 0 ? 'pos' : w.unrealizedPnlUsd < 0 ? 'neg' : '';
   const wrCls = card.winRatePct >= 55 ? 'pos' : card.closedCount ? 'warn' : '';
 
-  const sixthKpi = isB
-    ? `<div class="kpi"><div class="label">Watchlist / Thesis</div><div class="value warn">${card.watchlistCount || 0} / ${card.thesisExitsCount || 0}</div><div class="sub-val">${card.watchlistFiresCount || 0} sniper fires · 1.8×ATR Long SL</div></div>`
-    : `<div class="kpi"><div class="label">Dodged Squeezes</div><div class="value warn">${card.vetoesLoggedCount || 0}</div><div class="sub-val">Hard Vetoes logged</div></div>`;
+  const sixthKpi = isC
+    ? `<div class="kpi"><div class="label">Champion Engines</div><div class="value warn">${card.profitLocksCount || 0} PL · ${card.shortSlCapsCount || 0} Cap</div><div class="sub-val">WL ${card.watchlistFiresCount || 0} · FU ${card.fundUnwindFiresCount || 0} · PF ${card.posPreFiresCount || 0} · Skips ${(card.breadthSkipsCount || 0) + (card.floorGuardSkipsCount || 0)}</div></div>`
+    : isB
+      ? `<div class="kpi"><div class="label">Watchlist / Thesis</div><div class="value warn">${card.watchlistCount || 0} / ${card.thesisExitsCount || 0}</div><div class="sub-val">${card.watchlistFiresCount || 0} sniper fires · 1.8×ATR Long SL</div></div>`
+      : `<div class="kpi"><div class="label">Dodged Squeezes</div><div class="value warn">${card.vetoesLoggedCount || 0}</div><div class="sub-val">Hard Vetoes logged</div></div>`;
 
   $('paperKpis').innerHTML = `
     <div class="kpi"><div class="label">Wallet Equity</div><div id="kpi-equity" class="value ${eqCls}">$${w.equity.toFixed(2)}</div><div id="kpi-equity-sub" class="sub-val">${w.returnPct > 0 ? '+' : ''}${w.returnPct}% total</div></div>
-    <div class="kpi"><div class="label">Available / Margin</div><div class="value">$${w.availableBalance.toFixed(0)}</div><div class="sub-val">$${w.marginInUse.toFixed(0)} in ${card.openCount} open</div></div>
+    <div class="kpi"><div class="label">Available / Margin</div><div class="value">$${w.availableBalance.toFixed(0)}</div><div class="sub-val">$${w.marginInUse.toFixed(0)} in ${card.openCount} open${isC ? ` · Next $${w.positionMarginUsd}` : ''}</div></div>
     <div class="kpi"><div class="label">Realized PnL</div><div class="value ${rCls}">${fmtUsdSigned(w.realizedPnlUsd)}</div><div class="sub-val">${card.closedCount} closed trades</div></div>
     <div class="kpi"><div class="label">Unrealized PnL</div><div id="kpi-upnl" class="value ${uCls}">${fmtUsdSigned(w.unrealizedPnlUsd)}</div><div class="sub-val">Live mark-to-market</div></div>
     <div class="kpi"><div class="label">Win Rate / PF</div><div class="value ${wrCls}">${card.winRatePct}%</div><div class="sub-val">PF: ${card.profitFactor}</div></div>
     ${sixthKpi}
   `;
 
-  // Mean Reversion Watchlist Sniper Panel (always visible on Wallet B)
+  // Mean Reversion Watchlist Sniper Panel (visible on Wallet B and Wallet C)
   const wlCard = $('watchlistCard');
   if (wlCard) {
-    if (isB) {
+    if (isB || isC) {
       wlCard.classList.remove('hidden');
       const wlEntries = card.watchlistEntries || [];
-      $('watchlistCountBadge').textContent = `${wlEntries.length} Armed`;
-      $('watchlistFiresBadge').textContent = `${card.watchlistFiresCount || 0} Fired`;
+      const fundArmed = isC ? (card.fundArmedEntries || []) : [];
+      $('watchlistCountBadge').textContent = isC
+        ? `${wlEntries.length} WL · ${fundArmed.length} Funding Armed`
+        : `${wlEntries.length} Armed`;
+      $('watchlistFiresBadge').textContent = isC
+        ? `WL ${card.watchlistFiresCount || 0} · FU ${card.fundUnwindFiresCount || 0} · PF ${card.posPreFiresCount || 0} Fired`
+        : `${card.watchlistFiresCount || 0} Fired`;
       if (!wlEntries.length) {
         $('paperWatchlistBody').innerHTML = `<tr><td colspan="6" class="empty-cell">No coins currently armed — watching for SQUEEZE TRAP, NEAR EXHAUSTION, or +20% / Z≥2.0σ pumps.</td></tr>`;
       } else {
@@ -443,9 +473,11 @@ function renderActiveWalletDetails() {
 
   // Open trades
   if (!card.openTrades?.length) {
-    const emptyMsg = isB
-      ? 'No open Wallet B trades yet — waiting for high-conviction live signals.'
-      : 'No open paper trades yet — waiting for high-conviction live signals.';
+    const emptyMsg = isC
+      ? 'No open Wallet C trades yet — waiting for Champion signals.'
+      : isB
+        ? 'No open Wallet B trades yet — waiting for high-conviction live signals.'
+        : 'No open paper trades yet — waiting for high-conviction live signals.';
     $('paperOpenBody').innerHTML = `<tr><td colspan="6" class="empty-cell">${emptyMsg}</td></tr>`;
   } else {
     $('paperOpenBody').innerHTML = card.openTrades
@@ -456,15 +488,16 @@ function renderActiveWalletDetails() {
         const calc = calcTradeUnrealized(tr, curP, margin, lev);
         const uPct = tr.unrealizedPnlPct ?? calc.pct;
         const uUsd = tr.unrealizedPnlUsd ?? calc.usd;
-        const liveStateSub = isB && tr.currentScannerState
+        const liveStateSub = (isB || isC) && tr.currentScannerState
           ? `<div class="sub-val">Now: ${tr.currentScannerState.replace(/_/g, ' ')}</div>`
           : '';
+        const slTag = tr.lockActive ? ' (PL)' : tr.tp1Filled ? ' (BE)' : tr.trailed ? ' (TR)' : '';
         return `
         <tr>
           <td><div class="sym">${tr.symbol}</div><div class="sub-val">${tr.exchange} · $${margin}×${lev}x</div></td>
           <td><span class="badge ${tr.direction === 'SHORT' ? 'badge-rose' : 'badge-emerald'}">${tr.state.replace(/_/g, ' ')}</span>${liveStateSub}</td>
           <td>${fmtPrice(tr.entryPrice)} → <strong id="live-price-${tr.symbol}">${fmtPrice(curP)}</strong><div id="live-pnl-${tr.symbol}" class="sub-val ${uUsd >= 0 ? 'pos' : 'neg'}">${fmtUsdSigned(uUsd)} (${uPct > 0 ? '+' : ''}${Number(uPct).toFixed(2)}%)</div></td>
-          <td class="neg">${fmtPrice(tr.stopLoss)}${tr.tp1Filled ? ' (BE)' : tr.trailed ? ' (TR)' : ''}</td>
+          <td class="${tr.lockActive ? 'pos' : 'neg'}">${fmtPrice(tr.stopLoss)}${slTag}</td>
           <td class="pos">${fmtPrice(tr.tp1)} / ${fmtPrice(tr.tp2)}</td>
           <td class="sub-val">${new Date(tr.entryTime).toLocaleTimeString()}</td>
         </tr>
@@ -483,7 +516,7 @@ function renderActiveWalletDetails() {
           <td><strong>${st.replace(/_/g, ' ')}</strong></td>
           <td>${s.trades} (${s.wins}W)</td>
           <td>${s.winRatePct}%</td>
-          <td class="${s.netPnlPct >= 0 ? 'pos' : 'neg'}">${s.netPnlPct > 0 ? '+' : ''}${s.netPnlPct}%</td>
+          <td class="${(s.netPnlUsd ?? s.netPnlPct) >= 0 ? 'pos' : 'neg'}">${s.netPnlPct > 0 ? '+' : ''}${s.netPnlPct}%${s.netPnlUsd != null ? ` (${fmtUsdSigned(s.netPnlUsd)})` : ''}</td>
         </tr>
       `).join('');
   }
@@ -495,7 +528,7 @@ function renderActiveWalletDetails() {
     $('paperClosedBody').innerHTML = card.recentClosedTrades
       .map((tr) => `
         <tr>
-          <td><div class="sym">${tr.symbol}</div><div class="sub-val">${tr.exchange}</div></td>
+          <td><div class="sym">${tr.symbol}</div><div class="sub-val">${tr.exchange}${isC && tr.marginUsd ? ` · $${tr.marginUsd}×${tr.leverage || 3}x` : ''}</div></td>
           <td>${tr.state.replace(/_/g, ' ')} (${tr.direction})</td>
           <td>${fmtPrice(tr.entryPrice)} → ${fmtPrice(tr.exitPrice)}</td>
           <td><span class="badge badge-slate">${tr.exitReason}</span></td>
@@ -526,15 +559,20 @@ async function fetchPaperScorecard() {
   if (paperInFlight) return;
   paperInFlight = true;
   try {
-    const [resA, resB] = await Promise.all([
+    const [resA, resB, resC] = await Promise.all([
       fetch('/api/paper', { cache: 'no-store' }),
-      fetch('/api/paper/b', { cache: 'no-store' })
+      fetch('/api/paper/b', { cache: 'no-store' }),
+      fetch('/api/paper/c', { cache: 'no-store' })
     ]);
     latestPaperCardA = await resA.json();
     latestPaperCardB = await resB.json();
+    latestPaperCardC = resC.ok ? await resC.json() : null;
 
     $('paperBadge').textContent = String((latestPaperCardA.openCount || 0) + (latestPaperCardA.closedCount || 0));
     $('walletBBadge').textContent = String((latestPaperCardB.openCount || 0) + (latestPaperCardB.closedCount || 0));
+    if (latestPaperCardC && $('walletCBadge')) {
+      $('walletCBadge').textContent = String((latestPaperCardC.openCount || 0) + (latestPaperCardC.closedCount || 0));
+    }
 
     renderAbCompareBar();
     renderActiveWalletDetails();

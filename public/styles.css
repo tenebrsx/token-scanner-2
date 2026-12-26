@@ -275,11 +275,11 @@ tbody tr.selected { background: rgba(56, 189, 248, 0.11); }
 
 .ab-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 14px;
 }
-@media (max-width: 900px) {
+@media (max-width: 1080px) {
   .ab-grid { grid-template-columns: 1fr; }
 }
 .ab-card {

@@ -11,7 +11,7 @@
       "convictionScore": 77,
       "entryTime": "2026-12-27T02:46:02.065Z",
       "entryPrice": 0.007164,
-      "lastPrice": 0.007092,
+      "lastPrice": 0.007205,
       "stopLoss": 0.0077626,
       "initialStopLoss": 0.0077626,
       "tp1": 0.00684332,
@@ -20,7 +20,7 @@
       "trailed": false,
       "invalidStreak": 0,
       "exhaustStreak": 0,
-      "lastUpdatedAt": "2026-12-27T03:12:47.578Z"
+      "lastUpdatedAt": "2026-12-27T03:45:16.517Z"
     }
   ],
   "closedTrades": [
@@ -163,52 +163,25 @@
       "armedAtMs": 1798331702220,
       "peakPrice": 0.005816,
       "peakTsMs": 1798338302299,
-      "peakOi": 9208760,
-      "lastPrice": 0.005351,
-      "lastVwap": 0.00514324,
-      "lastZScore": 0.36,
-      "lastSpotCvd": -9.4,
-      "lastOiChangePct": 23.6,
+      "peakOi": 9328039,
+      "lastPrice": 0.005434,
+      "lastVwap": 0.00516679,
+      "lastZScore": 0.44,
+      "lastSpotCvd": 38.5,
+      "lastOiChangePct": 1.3,
       "lastState": "SQUEEZE_TRAP",
-      "pullbackPct": 8,
-      "minsSincePeak": 47.8,
-      "estSl": 0.00595568,
+      "pullbackPct": 6.57,
+      "minsSincePeak": 80.2,
+      "estSl": 0.00595243,
       "gates": {
         "vetoClear": false,
         "hold15m": true,
         "pullback": false,
         "cvd": false,
-        "oiFade": true
+        "oiFade": false
       },
-      "readyCount": 2,
-      "lastUpdatedAt": "2026-12-27T03:12:47.578Z"
-    },
-    "SAHARAUSDT": {
-      "symbol": "SAHARAUSDT",
-      "exchange": "BINANCE",
-      "trigger": "SQUEEZE_TRAP",
-      "armedAtMs": 1798335782313,
-      "peakPrice": 0.004592,
-      "peakTsMs": 1798338747327,
-      "peakOi": 4100265,
-      "lastPrice": 0.004365,
-      "lastVwap": 0.00433314,
-      "lastZScore": 0.17,
-      "lastSpotCvd": -12.1,
-      "lastOiChangePct": 26.9,
-      "lastState": "SQUEEZE_TRAP",
-      "pullbackPct": 4.94,
-      "minsSincePeak": 40.3,
-      "estSl": 0.00465511,
-      "gates": {
-        "vetoClear": false,
-        "hold15m": true,
-        "pullback": false,
-        "cvd": false,
-        "oiFade": true
-      },
-      "readyCount": 2,
-      "lastUpdatedAt": "2026-12-27T03:12:47.578Z"
+      "readyCount": 1,
+      "lastUpdatedAt": "2026-12-27T03:45:16.517Z"
     }
   },
   "watchlistCooldowns": {

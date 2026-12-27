@@ -2,33 +2,6 @@
   "startedAt": "2026-12-26T19:09:03.669Z",
   "openTrades": [
     {
-      "id": "INITUSDT-1798313043712",
-      "symbol": "INITUSDT",
-      "exchange": "MEXC",
-      "state": "STRONG_LONG",
-      "direction": "LONG",
-      "convictionScore": 77,
-      "entryTime": "2026-12-26T19:24:03.712Z",
-      "entryPrice": 0.19223,
-      "lastPrice": 0.17769,
-      "stopLoss": 0.173364,
-      "initialStopLoss": 0.173364,
-      "tp1": 0.202337,
-      "tp2": 0.213791,
-      "tp1Filled": false,
-      "snapshotMetrics": {
-        "fundingRatePct": 0.005,
-        "fundingVelocityPct": 0,
-        "oiChangePct": 2.78,
-        "spotCvdSlope": 14,
-        "perpCvdSlope": 7.1,
-        "zScore": 0.99,
-        "obiPct": 42,
-        "quadrant": "REAL_MOMENTUM"
-      },
-      "lastUpdatedAt": "2026-12-27T03:12:47.368Z"
-    },
-    {
       "id": "我踏马来了USDT-1798339562066",
       "symbol": "我踏马来了USDT",
       "exchange": "BINANCE",
@@ -37,7 +10,7 @@
       "convictionScore": 77,
       "entryTime": "2026-12-27T02:46:02.066Z",
       "entryPrice": 0.007164,
-      "lastPrice": 0.007092,
+      "lastPrice": 0.007205,
       "stopLoss": 0.0077626,
       "initialStopLoss": 0.0077626,
       "tp1": 0.00684332,
@@ -53,34 +26,7 @@
         "obiPct": 11.5,
         "quadrant": "NEUTRAL_CHOP"
       },
-      "lastUpdatedAt": "2026-12-27T03:12:47.368Z"
-    },
-    {
-      "id": "MAGMAUSDT-1798340567349",
-      "symbol": "MAGMAUSDT",
-      "exchange": "BINANCE",
-      "state": "STRONG_LONG",
-      "direction": "LONG",
-      "convictionScore": 77,
-      "entryTime": "2026-12-27T03:02:47.349Z",
-      "entryPrice": 0.24279,
-      "lastPrice": 0.23149,
-      "stopLoss": 0.22463,
-      "initialStopLoss": 0.22463,
-      "tp1": 0.252519,
-      "tp2": 0.263544,
-      "tp1Filled": false,
-      "snapshotMetrics": {
-        "fundingRatePct": 0.005,
-        "fundingVelocityPct": -0.0112,
-        "oiChangePct": 52.92,
-        "spotCvdSlope": 21.5,
-        "perpCvdSlope": 29.8,
-        "zScore": 0.47,
-        "obiPct": -49.1,
-        "quadrant": "REAL_MOMENTUM"
-      },
-      "lastUpdatedAt": "2026-12-27T03:12:47.368Z"
+      "lastUpdatedAt": "2026-12-27T03:45:16.517Z"
     }
   ],
   "closedTrades": [
@@ -272,6 +218,69 @@
       "exitPrice": 0.7005,
       "exitReason": "BE_STOP",
       "netPnlPct": 2.359
+    },
+    {
+      "id": "INITUSDT-1798313043712",
+      "symbol": "INITUSDT",
+      "exchange": "MEXC",
+      "state": "STRONG_LONG",
+      "direction": "LONG",
+      "convictionScore": 77,
+      "entryTime": "2026-12-26T19:24:03.712Z",
+      "entryPrice": 0.19223,
+      "lastPrice": 0.17786,
+      "stopLoss": 0.173364,
+      "initialStopLoss": 0.173364,
+      "tp1": 0.202337,
+      "tp2": 0.213791,
+      "tp1Filled": false,
+      "snapshotMetrics": {
+        "fundingRatePct": 0.005,
+        "fundingVelocityPct": 0,
+        "oiChangePct": 2.78,
+        "spotCvdSlope": 14,
+        "perpCvdSlope": 7.1,
+        "zScore": 0.99,
+        "obiPct": 42,
+        "quadrant": "REAL_MOMENTUM"
+      },
+      "lastUpdatedAt": "2026-12-27T03:24:03.480Z",
+      "exitTime": "2026-12-27T03:25:03.619Z",
+      "exitPrice": 0.17837,
+      "exitReason": "TIME_EXIT",
+      "netPnlPct": -7.33
+    },
+    {
+      "id": "MAGMAUSDT-1798340567349",
+      "symbol": "MAGMAUSDT",
+      "exchange": "BINANCE",
+      "state": "STRONG_LONG",
+      "direction": "LONG",
+      "convictionScore": 77,
+      "entryTime": "2026-12-27T03:02:47.349Z",
+      "entryPrice": 0.24279,
+      "lastPrice": 0.26087,
+      "stopLoss": 0.24279,
+      "initialStopLoss": 0.22463,
+      "tp1": 0.252519,
+      "tp2": 0.263544,
+      "tp1Filled": true,
+      "snapshotMetrics": {
+        "fundingRatePct": 0.005,
+        "fundingVelocityPct": -0.0112,
+        "oiChangePct": 52.92,
+        "spotCvdSlope": 21.5,
+        "perpCvdSlope": 29.8,
+        "zScore": 0.47,
+        "obiPct": -49.1,
+        "quadrant": "REAL_MOMENTUM"
+      },
+      "lastUpdatedAt": "2026-12-27T03:39:23.114Z",
+      "tp1FilledAt": "2026-12-27T03:35:59.136Z",
+      "exitTime": "2026-12-27T03:39:29.118Z",
+      "exitPrice": 0.263544,
+      "exitReason": "TP2_HIT",
+      "netPnlPct": 6.158
     }
   ],
   "vetoesLogged": [
@@ -445,6 +454,15 @@
       "fundingRatePct": -1.4006,
       "oiChangePct": 39,
       "reason": "Funding is deeply negative (-1.401%) while OI/Spot buyers stay active — shorting here walks directly into a market-maker short squeeze."
+    },
+    {
+      "symbol": "BIGTIMEUSDT",
+      "exchange": "BINANCE",
+      "at": "2026-12-27T03:35:16.240Z",
+      "price": 0.005401,
+      "fundingRatePct": -2,
+      "oiChangePct": 5.1,
+      "reason": "Funding is deeply negative (-2.000%) while OI/Spot buyers stay active — shorting here walks directly into a market-maker short squeeze."
     }
   ]
 }

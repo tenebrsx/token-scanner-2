@@ -43,11 +43,12 @@ const ENRICH_DIR = '/tmp/token_scanner_30d_enriched';
 const COIN_1M_DIR = '/tmp/token_scanner_30d_1m_coins';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let rateLimitBackoffUntil = 0;
+const rateLimitBackoff = { fapi: 0, spot: 0 };
 
-async function fetchJsonWithRetry(url, retries = 12) {
+async function fetchJsonWithRetry(url, bucket = 'fapi', retries = 12) {
+  const softWeightCap = bucket === 'spot' ? 4500 : 1850;
   for (let attempt = 0; attempt <= retries; attempt++) {
-    const waitGlobal = rateLimitBackoffUntil - Date.now();
+    const waitGlobal = (rateLimitBackoff[bucket] || 0) - Date.now();
     if (waitGlobal > 0) await sleep(waitGlobal);
 
     const controller = new AbortController();
@@ -55,14 +56,14 @@ async function fetchJsonWithRetry(url, retries = 12) {
     try {
       const res = await fetch(url, { signal: controller.signal });
       const usedWeight = Number(res.headers.get('x-mbx-used-weight-1m') || 0);
-      if (usedWeight >= 900) {
-        rateLimitBackoffUntil = Math.max(rateLimitBackoffUntil, Date.now() + 20000);
+      if (usedWeight >= softWeightCap) {
+        rateLimitBackoff[bucket] = Math.max(rateLimitBackoff[bucket] || 0, Date.now() + 12000);
       }
       if (res.status === 429 || res.status === 418) {
         const retryAfter = Number(res.headers.get('retry-after') || 0);
         const pauseMs = Math.max(retryAfter * 1000 + 2000, Math.min(180000, 30000 * (attempt + 1)));
-        console.log(`  [rate-limit ${res.status}] pausing ${(pauseMs / 1000).toFixed(0)}s (usedWeight=${usedWeight})...`);
-        rateLimitBackoffUntil = Math.max(rateLimitBackoffUntil, Date.now() + pauseMs);
+        console.log(`  [rate-limit ${bucket} ${res.status}] pausing ${(pauseMs / 1000).toFixed(0)}s (usedWeight=${usedWeight})...`);
+        rateLimitBackoff[bucket] = Math.max(rateLimitBackoff[bucket] || 0, Date.now() + pauseMs);
         await sleep(pauseMs);
         continue;
       }
@@ -82,14 +83,13 @@ async function fetchJsonWithRetry(url, retries = 12) {
 }
 
 // Compact 1m tuple: [time, open, high, low, close, vol, takerBuyVol]
-async function fetch1mRange(urlBase, symbol, startTs, endTs) {
+async function fetch1mRange(urlBase, symbol, startTs, endTs, { maxPerCall = 1000, bucket = 'fapi' } = {}) {
   const out = [];
   let cursor = startTs;
-  const maxPerCall = 1000;
   let failed = false;
   while (cursor <= endTs) {
     const url = `${urlBase}?symbol=${symbol}&interval=1m&startTime=${cursor}&endTime=${endTs}&limit=${maxPerCall}`;
-    const raw = await fetchJsonWithRetry(url);
+    const raw = await fetchJsonWithRetry(url, bucket);
     if (raw === null) {
       failed = true;
       break;
@@ -109,7 +109,7 @@ async function fetch1mRange(urlBase, symbol, startTs, endTs) {
     const lastTs = Number(raw.at(-1)[0]);
     if (raw.length < maxPerCall || lastTs <= cursor) break;
     cursor = lastTs + 60_000;
-    await sleep(180);
+    await sleep(60);
   }
   const seen = new Set();
   const dedup = [];
@@ -193,42 +193,51 @@ async function main() {
   console.log(`[30d 1m Stage A] ${rotatingSymbols.length - missing.length}/${rotatingSymbols.length} valid coins cached, fetching ${missing.length} remaining...`);
 
   if (missing.length) {
-    const spotInfo = await fetchJsonWithRetry(`${sBase}/exchangeInfo`);
+    const spotInfo = await fetchJsonWithRetry(`${sBase}/exchangeInfo`, 'spot');
     const spotSet = new Set(
       (spotInfo?.symbols || []).filter((s) => s.status === 'TRADING').map((s) => s.symbol)
     );
 
+    const CONCURRENCY = Number(process.env.DOWNLOAD_CONCURRENCY || 3);
+    let nextIdx = 0;
     let done = 0;
     let saved = 0;
     let skippedFail = 0;
     const t0 = Date.now();
-    for (const sym of missing) {
-      const perpRes = await fetch1mRange(`${fBase}/klines`, sym, startTs - 15 * 60_000, endTs);
-      if (perpRes.failed || perpRes.bars.length < 1000) {
-        skippedFail++;
+
+    const worker = async () => {
+      while (nextIdx < missing.length) {
+        const sym = missing[nextIdx++];
+        const hasSpot = spotSet.has(sym);
+        const [perpRes, spotRes] = await Promise.all([
+          fetch1mRange(`${fBase}/klines`, sym, startTs - 15 * 60_000, endTs, { maxPerCall: 1500, bucket: 'fapi' }),
+          hasSpot
+            ? fetch1mRange(`${sBase}/klines`, sym, startTs - 15 * 60_000, endTs, { maxPerCall: 1000, bucket: 'spot' })
+            : Promise.resolve({ bars: [], failed: false })
+        ]);
+        if (perpRes.failed || perpRes.bars.length < 1000) {
+          skippedFail++;
+          done++;
+          console.log(`  [warn] ${sym} incomplete (perp=${perpRes.bars.length}, failed=${perpRes.failed}) — NOT cached`);
+          continue;
+        }
+        await fs.writeFile(
+          path.join(COIN_1M_DIR, `${sym}.json`),
+          JSON.stringify({ perp1m: perpRes.bars, spot1m: spotRes.bars }),
+          'utf8'
+        );
+        saved++;
         done++;
-        console.log(`  [warn] ${sym} incomplete (perp=${perpRes.bars.length}, failed=${perpRes.failed}) — NOT cached`);
-        await sleep(500);
-        continue;
+        if (done % 5 === 0 || done === missing.length) {
+          const elapsedMin = (Date.now() - t0) / 60_000;
+          const ratePerMin = done / Math.max(0.01, elapsedMin);
+          const etaMin = ((missing.length - done) / Math.max(0.01, ratePerMin)).toFixed(1);
+          console.log(`  1m download: ${done}/${missing.length} (saved=${saved}, fail=${skippedFail}, ${sym}, perp=${perpRes.bars.length}, spot=${spotRes.bars.length}) | ETA ~${etaMin}m`);
+        }
       }
-      const spotRes = spotSet.has(sym)
-        ? await fetch1mRange(`${sBase}/klines`, sym, startTs - 15 * 60_000, endTs)
-        : { bars: [], failed: false };
-      await fs.writeFile(
-        path.join(COIN_1M_DIR, `${sym}.json`),
-        JSON.stringify({ perp1m: perpRes.bars, spot1m: spotRes.bars }),
-        'utf8'
-      );
-      saved++;
-      done++;
-      if (done % 5 === 0 || done === missing.length) {
-        const elapsedMin = (Date.now() - t0) / 60_000;
-        const ratePerMin = done / Math.max(0.01, elapsedMin);
-        const etaMin = ((missing.length - done) / Math.max(0.01, ratePerMin)).toFixed(1);
-        console.log(`  1m download: ${done}/${missing.length} (saved=${saved}, fail=${skippedFail}, ${sym}, perp=${perpRes.bars.length}, spot=${spotRes.bars.length}) | ETA ~${etaMin}m`);
-      }
-      await sleep(250);
-    }
+    };
+
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, missing.length) }, () => worker()));
   }
 
   // Stage B: Chronological 30d 1m Replay (~43,200 minutes)

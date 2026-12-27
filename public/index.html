@@ -30,6 +30,7 @@
         <input type="checkbox" id="autoRefresh" checked />
         <span>Auto (20s)</span>
       </label>
+      <a href="/replay.html" class="btn-secondary" style="text-decoration:none;padding:6px 11px">1m Replay</a>
       <button id="refreshBtn" class="btn-primary">Scan Now</button>
     </div>
   </header>
@@ -93,13 +94,31 @@
         <div class="segmented" id="walletSwitcher">
           <button data-wallet="A" class="seg-btn active">Wallet A (Control)</button>
           <button data-wallet="B" class="seg-btn">Wallet B (Shadow) <span id="walletBBadge" class="mini-badge">0</span></button>
-          <button data-wallet="C" class="seg-btn">Wallet C (Champion) <span id="walletCBadge" class="mini-badge">0</span></button>
+          <button data-wallet="C" class="seg-btn">Wallet C (v1) <span id="walletCBadge" class="mini-badge">0</span></button>
+          <button data-wallet="D" class="seg-btn">Wallet D (v2) <span id="walletDBadge" class="mini-badge">0</span></button>
+          <button data-wallet="E" class="seg-btn">Wallet E (5x) <span id="walletEBadge" class="mini-badge">0</span></button>
+          <button data-wallet="M" class="seg-btn">Wallet M (Manual) <span id="walletMBadge" class="mini-badge">0</span></button>
         </div>
         <button id="refreshPaperBtn" class="btn-primary">Refresh Scorecard</button>
       </div>
     </div>
 
     <div id="abCompareBar" class="ab-grid"></div>
+    <div id="execModeBar" class="exec-mode-bar hidden">
+      <div class="exec-mode-left">
+        <span id="execModeTitle" class="exec-mode-title">Execution Mode</span>
+        <div class="segmented" id="execModeSwitcher">
+          <button data-exec="LIVE" class="seg-btn active">Live Tick</button>
+          <button data-exec="1M" class="seg-btn">Closed 1m Candle</button>
+          <button data-exec="MANUAL" class="seg-btn hidden" id="execModeManualBtn">Manual</button>
+        </div>
+        <label class="toggle hidden" id="autoTradeToggleWrap" title="Auto-trades only fire when enabled. You can close any auto-trade manually anytime.">
+          <input type="checkbox" id="autoTradeToggleChk" />
+          <span id="autoTradeToggleLbl">Auto-Trade: OFF</span>
+        </label>
+      </div>
+      <div id="execModeSub" class="sub-val"></div>
+    </div>
     <div id="paperKpis" class="kpi-grid"></div>
 
     <div id="watchlistCard" class="paper-card watchlist-card hidden">
@@ -129,9 +148,36 @@
       </div>
     </div>
 
+    <div id="manualSignalsCard" class="paper-card manual-card hidden">
+      <div class="manual-head">
+        <div>
+          <h3>Actionable Bot Signals · Click to Enter Manually <span id="manualSignalsBadge" class="mini-badge">0 Live</span></h3>
+          <p class="muted" style="margin:2px 0 0;font-size:12px">Same rules as <strong>Wallet A</strong> ($100×3x, 0.12% fee, automatic TP1 50%→BE, TP2, Hard SL &amp; 8h Time Exit) — <strong>never auto-opens</strong>. You choose which signals to take and can close any open trade manually.</p>
+        </div>
+        <span id="manualActionMsg" class="manual-status hidden"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Token</th>
+              <th>Bot Signal / Conviction</th>
+              <th>Entry Price</th>
+              <th>Auto Hard SL</th>
+              <th>Auto TP1 / TP2</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="manualSignalsBody">
+            <tr><td colspan="6" class="empty-cell">No actionable bot signals right now (waiting for FLIP SHORT, STRONG SHORT, STRONG LONG, or CAPITULATION FLIP).</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
     <div class="paper-grid">
       <div class="paper-card">
-        <h3>Open Virtual Trades</h3>
+        <h3>Open Virtual Trades <span class="sub-val" style="font-weight:400;text-transform:none">· Click any row for chart &amp; replay</span></h3>
         <div class="table-wrap">
           <table>
             <thead>
@@ -173,7 +219,7 @@
 
     <div class="paper-grid">
       <div class="paper-card">
-        <h3>Recent Closed Trades</h3>
+        <h3>Recent Closed Trades <span class="sub-val" style="font-weight:400;text-transform:none">· Click any row for chart &amp; replay</span></h3>
         <div class="table-wrap">
           <table>
             <thead>
@@ -213,6 +259,47 @@
       </div>
     </div>
   </section>
+
+  <!-- READ-ONLY TRADE CHART & REPLAY MODAL -->
+  <div id="tradeChartModal" class="tc-modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="tc-modal">
+      <div class="tc-modal-head">
+        <div>
+          <h3 id="tcTitle">Trade Chart</h3>
+          <div id="tcSub" class="sub-val">Loading candles…</div>
+        </div>
+        <button id="tcCloseBtn" class="btn-ghost" title="Close (Esc)">✕</button>
+      </div>
+      <div class="tc-controls">
+        <div class="tc-ctrl-left">
+          <button id="tcPlayBtn" class="btn-primary">▶ Replay</button>
+          <button id="tcRestartBtn" class="btn-secondary">↺ Start</button>
+          <div class="segmented" id="tcSpeedGroup">
+            <button data-spd="3" class="seg-btn">1x</button>
+            <button data-spd="10" class="seg-btn active">3x</button>
+            <button data-spd="25" class="seg-btn">8x</button>
+          </div>
+          <span id="tcClock" class="tc-clock">—</span>
+        </div>
+        <div class="tc-legend">
+          <span><i class="tc-dot" style="background:#38bdf8"></i>Entry</span>
+          <span><i class="tc-dot" style="background:#f43f5e"></i>Hard SL</span>
+          <span><i class="tc-dot" style="background:#f59e0b"></i>Trail/Lock SL</span>
+          <span><i class="tc-dot" style="background:#10b981"></i>TP1 / TP2</span>
+        </div>
+      </div>
+      <div class="tc-scrubber-row">
+        <span id="tcStartLbl" class="sub-val">—</span>
+        <input id="tcScrubber" class="tc-scrubber" type="range" min="0" max="0" value="0" />
+        <span id="tcEndLbl" class="sub-val">—</span>
+      </div>
+      <div class="tc-canvas-wrap">
+        <canvas id="tcCanvas"></canvas>
+        <div id="tcStatusOverlay" class="tc-status hidden"></div>
+      </div>
+      <div id="tcStatsBar" class="tc-stats-bar"></div>
+    </div>
+  </div>
 
   <script src="/app.js" type="module"></script>
 </body>

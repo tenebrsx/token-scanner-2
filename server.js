@@ -9,6 +9,13 @@ import { fetchAndBacktest } from './src/backtest/runner.js';
 import { getPaperScorecard } from './src/backtest/paperLogger.js';
 import { getWalletBScorecard } from './src/backtest/shadowWalletB.js';
 import { getWalletCScorecard } from './src/backtest/shadowWalletC.js';
+import { getWalletC1mScorecard } from './src/backtest/shadowWalletC1m.js';
+import { getWalletDScorecard } from './src/backtest/shadowWalletD.js';
+import { getWalletD1mScorecard } from './src/backtest/shadowWalletD1m.js';
+import { getWalletEScorecard } from './src/backtest/shadowWalletE.js';
+import { getWalletE1mScorecard } from './src/backtest/shadowWalletE1m.js';
+import { getWalletEManualScorecard, setWalletEManualAutoTrade, openWalletEManualTrade, closeWalletEManualTrade } from './src/backtest/shadowWalletEManual.js';
+import { getManualWalletScorecard, openManualWalletTrade, closeManualWalletTrade } from './src/backtest/manualWalletM.js';
 import { lookupSingleToken } from './src/exchanges/singleLookup.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -80,6 +87,91 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/paper/c') {
       const scorecardC = await getWalletCScorecard();
       return sendJson(res, 200, scorecardC);
+    }
+
+    if (pathname === '/api/paper/c1m') {
+      const scorecardC1m = await getWalletC1mScorecard();
+      return sendJson(res, 200, scorecardC1m);
+    }
+
+    if (pathname === '/api/paper/d') {
+      const scorecardD = await getWalletDScorecard();
+      return sendJson(res, 200, scorecardD);
+    }
+
+    if (pathname === '/api/paper/d1m') {
+      const scorecardD1m = await getWalletD1mScorecard();
+      return sendJson(res, 200, scorecardD1m);
+    }
+
+    if (pathname === '/api/paper/e') {
+      const scorecardE = await getWalletEScorecard();
+      return sendJson(res, 200, scorecardE);
+    }
+
+    if (pathname === '/api/paper/e1m') {
+      const scorecardE1m = await getWalletE1mScorecard();
+      return sendJson(res, 200, scorecardE1m);
+    }
+
+    if (pathname === '/api/paper/e-manual' && req.method === 'GET') {
+      const scorecardEM = await getWalletEManualScorecard();
+      return sendJson(res, 200, scorecardEM);
+    }
+
+    if (pathname === '/api/paper/e-manual/toggle' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const scorecard = await setWalletEManualAutoTrade(Boolean(body.enabled));
+        return sendJson(res, 200, { scorecard });
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message || 'Failed to toggle auto-trade' });
+      }
+    }
+
+    if (pathname === '/api/paper/e-manual/open' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const result = await openWalletEManualTrade(body);
+        return sendJson(res, 200, result);
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message || 'Failed to open Wallet E manual trade' });
+      }
+    }
+
+    if (pathname === '/api/paper/e-manual/close' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const result = await closeWalletEManualTrade(body);
+        return sendJson(res, 200, result);
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message || 'Failed to close Wallet E manual trade' });
+      }
+    }
+
+    if (pathname === '/api/paper/m' && req.method === 'GET') {
+      const scorecardM = await getManualWalletScorecard();
+      return sendJson(res, 200, scorecardM);
+    }
+
+    if (pathname === '/api/paper/m/open' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const result = await openManualWalletTrade(body);
+        return sendJson(res, 200, result);
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message || 'Failed to open manual trade' });
+      }
+    }
+
+    if (pathname === '/api/paper/m/close' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const result = await closeManualWalletTrade(body);
+        return sendJson(res, 200, result);
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message || 'Failed to close manual trade' });
+      }
     }
 
     if (pathname === '/api/lookup') {

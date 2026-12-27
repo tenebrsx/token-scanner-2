@@ -1,0 +1,905 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wallet C · 7-Day 1m Visual Replay</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    .replay-shell { max-width: 1520px; margin: 0 auto; padding: 16px 20px 32px; }
+    .replay-controls {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 16px;
+      margin-bottom: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .rc-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .rc-left, .rc-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .clock-box {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 5px 11px;
+      border-radius: 7px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--accent);
+    }
+    .scrubber-wrap { display: flex; align-items: center; gap: 10px; width: 100%; }
+    .scrubber {
+      flex: 1;
+      accent-color: var(--accent);
+      cursor: pointer;
+      height: 6px;
+    }
+    .day-pills { display: flex; gap: 5px; flex-wrap: wrap; }
+    .day-pill {
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .day-pill:hover, .day-pill.active { border-color: var(--accent); color: var(--text); background: rgba(56,189,248,0.14); }
+    .replay-main {
+      display: grid;
+      grid-template-columns: 1.55fr 1fr;
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+    @media (max-width: 1120px) { .replay-main { grid-template-columns: 1fr; } }
+    .chart-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      margin-bottom: 14px;
+    }
+    .chart-card:last-child { margin-bottom: 0; }
+    .chart-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .chart-head h3 {
+      margin: 0;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .canvas-box { position: relative; width: 100%; height: 265px; background: #090c12; }
+    .canvas-box.tall { height: 295px; }
+    .canvas-box canvas { width: 100%; height: 100%; display: block; }
+    .legend-row { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+    .leg-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+    .tape-list {
+      max-height: 270px;
+      overflow-y: auto;
+      padding: 6px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .tape-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 9px;
+      border-radius: 7px;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .tape-item:hover { border-color: var(--accent); }
+    .tape-item.ev-win { border-left: 3px solid var(--emerald); }
+    .tape-item.ev-loss { border-left: 3px solid var(--rose); }
+    .tape-item.ev-open { border-left: 3px solid var(--accent); }
+    .tape-item.ev-lock { border-left: 3px solid var(--amber); }
+    .scroll-table { max-height: 270px; overflow-y: auto; }
+    .scroll-table.closed-scroll { max-height: 320px; }
+    .mini-link {
+      text-decoration: none;
+      color: var(--text);
+      border: 1px solid var(--border);
+      background: var(--panel-alt);
+      padding: 6px 11px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .mini-link:hover { border-color: var(--accent); color: var(--accent); }
+    .loading-overlay {
+      padding: 60px 20px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-dot"></div>
+      <div>
+        <h1 id="replayTitle">30-Day 1m Visual Replay <span class="tag" id="replayTag">Wallet C · Uncapped</span></h1>
+        <p class="subtitle" id="replaySub">Loading 1-minute historical simulation…</p>
+      </div>
+    </div>
+    <div class="controls">
+      <div class="segmented" id="datasetGroup">
+        <button data-ds="e30d" class="seg-btn active">30d Wallet E 5x (+381%)</button>
+        <button data-ds="30d" class="seg-btn">30d Wallet C (+240%)</button>
+        <button data-ds="7d" class="seg-btn">7d Wallet C (+137%)</button>
+      </div>
+      <label class="toggle">
+        <input type="checkbox" id="autoFollowChk" checked />
+        <span>Auto-follow latest trade chart</span>
+      </label>
+      <a href="/" class="mini-link">← Back to Live Scanner</a>
+    </div>
+  </header>
+
+  <main class="replay-shell">
+    <div id="loadingBox" class="loading-overlay">Loading 1-minute replay data…</div>
+
+    <div id="replayApp" class="hidden">
+      <section class="replay-controls">
+        <div class="rc-row">
+          <div class="rc-left">
+            <button id="playBtn" class="btn-primary">▶ Play</button>
+            <button id="stepEventBtn" class="btn-secondary" title="Jump to next trade open/TP1/lock/close">Next Event →</button>
+            <button id="resetBtn" class="btn-secondary">↺ Restart</button>
+            <div class="segmented" id="speedGroup">
+              <button data-speed="1" class="seg-btn">1x</button>
+              <button data-speed="4" class="seg-btn">4x</button>
+              <button data-speed="15" class="seg-btn active">15x</button>
+              <button data-speed="45" class="seg-btn">45x</button>
+              <button data-speed="120" class="seg-btn">120x</button>
+            </div>
+          </div>
+          <div class="rc-right">
+            <div id="dayPills" class="day-pills"></div>
+            <span id="replayClock" class="clock-box">—</span>
+          </div>
+        </div>
+        <div class="scrubber-wrap">
+          <span id="startLabel" class="sub-val">—</span>
+          <input id="scrubber" class="scrubber" type="range" min="0" max="100" value="0" />
+          <span id="endLabel" class="sub-val">—</span>
+        </div>
+      </section>
+
+      <section id="replayKpis" class="kpi-grid"></section>
+
+      <section class="replay-main">
+        <div>
+          <div class="chart-card">
+            <div class="chart-head">
+              <h3>Equity Curve &amp; Trade Events (1m Simulation)</h3>
+              <div class="legend-row">
+                <span><i class="leg-dot" style="background:#38bdf8"></i>Equity</span>
+                <span><i class="leg-dot" style="background:#10b981"></i>TP2 / Profit Lock</span>
+                <span><i class="leg-dot" style="background:#f43f5e"></i>Hard SL</span>
+                <span><i class="leg-dot" style="background:#f59e0b"></i>Squeeze / Time Exit</span>
+              </div>
+            </div>
+            <div class="canvas-box">
+              <canvas id="equityCanvas"></canvas>
+            </div>
+          </div>
+
+          <div class="chart-card">
+            <div class="chart-head">
+              <h3 id="tradeChartTitle">Trade 1m Candlestick Inspector (Click any open or closed trade)</h3>
+              <div id="tradeChartMeta" class="sub-val">Entry · Hard SL · TP1 · Profit Lock · TP2</div>
+            </div>
+            <div class="canvas-box tall">
+              <canvas id="tradeCanvas"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="paper-card" style="margin-bottom:14px">
+            <div class="chart-head">
+              <h3>Open Positions (<span id="openCntBadge">0</span>)</h3>
+              <span class="sub-val">Click row to inspect chart</span>
+            </div>
+            <div class="scroll-table">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Token</th>
+                    <th>State</th>
+                    <th>Entry → Live</th>
+                    <th>SL / Status</th>
+                  </tr>
+                </thead>
+                <tbody id="replayOpenBody">
+                  <tr><td colspan="4" class="empty-cell">No open positions at this timestamp.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="paper-card">
+            <div class="chart-head">
+              <h3>Live Trade Tape</h3>
+              <span id="tapeCount" class="sub-val">0 events</span>
+            </div>
+            <div id="tapeList" class="tape-list">
+              <div class="empty-cell">Press Play to watch trades unfold…</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="paper-card">
+        <div class="chart-head">
+          <h3>Closed Trades So Far (<span id="closedCntBadge">0</span>)</h3>
+          <div class="segmented" id="closedFilter">
+            <button data-cf="ALL" class="seg-btn active">All</button>
+            <button data-cf="WIN" class="seg-btn">Wins</button>
+            <button data-cf="LOSS" class="seg-btn">Losses</button>
+          </div>
+        </div>
+        <div class="scroll-table closed-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Closed At</th>
+                <th>Token</th>
+                <th>State / Side</th>
+                <th>Entry → Exit</th>
+                <th>Exit Reason</th>
+                <th>Net PnL</th>
+              </tr>
+            </thead>
+            <tbody id="replayClosedBody">
+              <tr><td colspan="6" class="empty-cell">No closed trades yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script type="module">
+    const $ = (id) => document.getElementById(id);
+
+    let data = null;
+    let frameIdx = 0;
+    let playing = false;
+    let speed = 15; // frames per second
+    let rafId = null;
+    let lastStepTime = 0;
+    let selectedTradeId = null;
+    let closedFilter = 'ALL';
+    let tradeById = new Map();
+
+    function fmtPrice(p) {
+      if (p == null) return '—';
+      if (p >= 100) return `$${Number(p).toFixed(2)}`;
+      if (p >= 1) return `$${Number(p).toFixed(4)}`;
+      return `$${Number(p).toPrecision(5)}`;
+    }
+    function fmtUsdSigned(n) {
+      const num = Number(n || 0);
+      return `${num > 0 ? '+' : num < 0 ? '-' : ''}$${Math.abs(num).toFixed(2)}`;
+    }
+    function fmtUtc(ts) {
+      const d = new Date(ts);
+      const mo = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()];
+      const day = String(d.getUTCDate()).padStart(2, '0');
+      const hh = String(d.getUTCHours()).padStart(2, '0');
+      const mm = String(d.getUTCMinutes()).padStart(2, '0');
+      return `${mo} ${day} ${hh}:${mm} UTC`;
+    }
+    function calcLegPnlPct(dir, entry, exit) {
+      return dir === 'SHORT' ? ((entry - exit) / entry) * 100 : ((exit - entry) / entry) * 100;
+    }
+
+    function getTradePriceAt(tr, ts) {
+      if (tr.closeTs !== null && ts >= tr.closeTs) return tr.exitPrice;
+      const path = tr.path || [];
+      let lastP = tr.entry;
+      for (let i = 0; i < path.length; i++) {
+        if (path[i][0] <= ts) lastP = path[i][1];
+        else break;
+      }
+      return lastP;
+    }
+
+    function drawEquityCanvas(curIdx) {
+      const canvas = $('equityCanvas');
+      const rect = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.max(300, Math.floor(rect.width * dpr));
+      canvas.height = Math.max(180, Math.floor(rect.height * dpr));
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+      const W = rect.width;
+      const H = rect.height;
+      const pad = { l: 58, r: 16, t: 16, b: 24 };
+      const plotW = W - pad.l - pad.r;
+      const plotH = H - pad.t - pad.b;
+
+      ctx.clearRect(0, 0, W, H);
+      const frames = data.frames;
+      const visible = frames.slice(0, curIdx + 1);
+      const curTs = frames[curIdx][0];
+
+      // Full-run y-bounds so the curve doesn't jump wildly while playing
+      let minEq = 920;
+      let maxEq = 1080;
+      for (let i = 0; i < frames.length; i++) {
+        if (frames[i][1] < minEq) minEq = frames[i][1];
+        if (frames[i][1] > maxEq) maxEq = frames[i][1];
+      }
+      minEq = Math.floor((minEq - 40) / 50) * 50;
+      maxEq = Math.ceil((maxEq + 40) / 50) * 50;
+
+      const tStart = data.meta.startTs;
+      const tSpan = Math.max(1, data.meta.endTs - tStart);
+      const xOf = (ts) => pad.l + ((ts - tStart) / tSpan) * plotW;
+      const yOf = (eq) => pad.t + plotH - ((eq - minEq) / Math.max(1, maxEq - minEq)) * plotH;
+
+      // Grid lines
+      ctx.strokeStyle = 'rgba(35,44,63,0.7)';
+      ctx.lineWidth = 1;
+      ctx.font = '10px ui-monospace, Menlo, monospace';
+      ctx.fillStyle = '#8b9bb4';
+      const steps = 4;
+      for (let s = 0; s <= steps; s++) {
+        const val = minEq + ((maxEq - minEq) * s) / steps;
+        const y = yOf(val);
+        ctx.beginPath();
+        ctx.moveTo(pad.l, y);
+        ctx.lineTo(W - pad.r, y);
+        ctx.stroke();
+        ctx.fillText(`$${Math.round(val)}`, 6, y + 3);
+      }
+
+      // $1,000 baseline
+      const yBase = yOf(1000);
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = 'rgba(148,163,184,0.45)';
+      ctx.beginPath();
+      ctx.moveTo(pad.l, yBase);
+      ctx.lineTo(W - pad.r, yBase);
+      ctx.stroke();
+      ctx.restore();
+
+      // Ghost full path (very faint) so user sees overall timeline progress
+      ctx.beginPath();
+      for (let i = 0; i < frames.length; i++) {
+        const x = xOf(frames[i][0]);
+        const y = yOf(frames[i][1]);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = 'rgba(56,189,248,0.12)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // Played equity curve + gradient area
+      if (visible.length >= 2) {
+        const grad = ctx.createLinearGradient(0, pad.t, 0, pad.t + plotH);
+        grad.addColorStop(0, 'rgba(56,189,248,0.28)');
+        grad.addColorStop(1, 'rgba(56,189,248,0.01)');
+
+        ctx.beginPath();
+        for (let i = 0; i < visible.length; i++) {
+          const x = xOf(visible[i][0]);
+          const y = yOf(visible[i][1]);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.lineTo(xOf(visible[visible.length - 1][0]), pad.t + plotH);
+        ctx.lineTo(xOf(visible[0][0]), pad.t + plotH);
+        ctx.closePath();
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        ctx.beginPath();
+        for (let i = 0; i < visible.length; i++) {
+          const x = xOf(visible[i][0]);
+          const y = yOf(visible[i][1]);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      // Close event dots on curve
+      const eqAtTs = (ts) => {
+        // Binary search nearest frame
+        let lo = 0, hi = curIdx;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (frames[mid][0] < ts) lo = mid + 1; else hi = mid;
+        }
+        return frames[lo][1];
+      };
+      for (const ev of data.events) {
+        if (ev.ts > curTs) break;
+        if (ev.type !== 'CLOSE') continue;
+        const x = xOf(ev.ts);
+        const y = yOf(eqAtTs(ev.ts));
+        ctx.beginPath();
+        ctx.arc(x, y, 2.7, 0, Math.PI * 2);
+        ctx.fillStyle = ev.reason === 'TP2_HIT' || ev.reason === 'PROFIT_LOCK'
+          ? '#10b981'
+          : ev.reason === 'HARD_SL'
+            ? '#f43f5e'
+            : '#f59e0b';
+        ctx.fill();
+      }
+
+      // Playhead dot
+      const lastF = visible[visible.length - 1];
+      const px = xOf(lastF[0]);
+      const py = yOf(lastF[1]);
+      ctx.beginPath();
+      ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff';
+      ctx.fill();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Day labels along X axis (auto-spaced for 7d or 30d)
+      ctx.fillStyle = '#64748b';
+      const totalDays = Math.max(1, Math.round(tSpan / 86400_000));
+      const stepDays = totalDays > 10 ? 5 : 1;
+      for (let d = 0; d <= totalDays; d += stepDays) {
+        const dTs = tStart + d * 86400_000;
+        if (dTs > data.meta.endTs) break;
+        const x = xOf(dTs);
+        ctx.fillText(fmtUtc(dTs).slice(0, 6), x + 2, H - 7);
+      }
+    }
+
+    function drawTradeCanvas(tr, curTs) {
+      const canvas = $('tradeCanvas');
+      const rect = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.max(300, Math.floor(rect.width * dpr));
+      canvas.height = Math.max(200, Math.floor(rect.height * dpr));
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+      const W = rect.width;
+      const H = rect.height;
+      ctx.clearRect(0, 0, W, H);
+
+      if (!tr || !tr.candles?.length) {
+        $('tradeChartTitle').textContent = 'Trade 1m Candlestick Inspector (Click any open or closed trade)';
+        $('tradeChartMeta').textContent = 'Press Play or select a trade row to view its 1-minute candlesticks.';
+        ctx.fillStyle = '#64748b';
+        ctx.font = '12px -apple-system, sans-serif';
+        ctx.fillText('Waiting for first trade…', W / 2 - 65, H / 2);
+        return;
+      }
+
+      const lev = tr.leverage || data.meta.leverage || 3;
+      const tp1Pct = Math.round((tr.tp1ScaleOutPct ?? data.meta.tp1ScaleOutPct ?? 0.5) * 100);
+      const isClosedNow = tr.closeTs !== null && curTs >= tr.closeTs;
+      const statusText = isClosedNow
+        ? `${tr.exitReason} · ${fmtUsdSigned(tr.usd)} (${tr.netPct > 0 ? '+' : ''}${tr.netPct}%)`
+        : `OPEN · Live ${fmtPrice(getTradePriceAt(tr, curTs))}`;
+      $('tradeChartTitle').textContent = `${tr.sym} · ${tr.state.replace(/_/g, ' ')} (${tr.dir}) · $${tr.margin}×${lev}x`;
+      $('tradeChartMeta').textContent = `${statusText} · Entry ${fmtPrice(tr.entry)} · SL ${fmtPrice(tr.initSl)} · TP1 ${fmtPrice(tr.tp1)} · TP2 ${fmtPrice(tr.tp2)}`;
+
+      // Show candles up to current replay timestamp (+ a little pre-entry context)
+      const candles = tr.candles.filter((c) => c[0] <= Math.max(curTs, tr.openTs));
+      const shown = candles.length ? candles : tr.candles.slice(0, 1);
+      const totalSlots = Math.max(shown.length, Math.min(tr.candles.length, 60));
+
+      const pad = { l: 64, r: 70, t: 18, b: 22 };
+      const plotW = W - pad.l - pad.r;
+      const plotH = H - pad.t - pad.b;
+
+      let minP = Math.min(tr.entry, tr.initSl, tr.tp1, tr.tp2);
+      let maxP = Math.max(tr.entry, tr.initSl, tr.tp1, tr.tp2);
+      for (const c of shown) {
+        if (c[3] < minP) minP = c[3];
+        if (c[2] > maxP) maxP = c[2];
+      }
+      const pMargin = (maxP - minP) * 0.08 || maxP * 0.01;
+      minP -= pMargin;
+      maxP += pMargin;
+
+      const yOf = (p) => pad.t + plotH - ((p - minP) / Math.max(1e-9, maxP - minP)) * plotH;
+      const stepW = plotW / Math.max(1, totalSlots);
+      const barW = Math.max(2, Math.min(8, stepW * 0.68));
+
+      // Horizontal price levels
+      const drawLevel = (price, color, label, dashed = true) => {
+        if (!price || price < minP || price > maxP) return;
+        const y = yOf(price);
+        ctx.save();
+        if (dashed) ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(pad.l, y);
+        ctx.lineTo(W - pad.r, y);
+        ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = color;
+        ctx.font = 'bold 10px ui-monospace, Menlo, monospace';
+        ctx.fillText(label, W - pad.r + 5, y + 3);
+      };
+
+      drawLevel(tr.initSl, '#f43f5e', 'HARD SL');
+      drawLevel(tr.entry, '#38bdf8', 'ENTRY', false);
+      drawLevel(tr.tp1, '#10b981', `TP1 ${tp1Pct}%`);
+      drawLevel(tr.tp2, '#34d399', 'TP2');
+      if (tr.lock2Ts && curTs >= tr.lock2Ts && tr.lock2Sl) {
+        drawLevel(tr.lock2Sl, '#eab308', 'PL2 SL');
+      } else if (tr.lockTs && curTs >= tr.lockTs && tr.lockSl) {
+        drawLevel(tr.lockSl, '#f59e0b', 'LOCK SL');
+      }
+
+      // Draw candlesticks
+      for (let i = 0; i < shown.length; i++) {
+        const [cts, o, h, l, c] = shown[i];
+        const x = pad.l + (i + 0.5) * stepW;
+        const bull = c >= o;
+        const col = bull ? '#10b981' : '#f43f5e';
+        ctx.strokeStyle = col;
+        ctx.fillStyle = col;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, yOf(h));
+        ctx.lineTo(x, yOf(l));
+        ctx.stroke();
+
+        const top = yOf(Math.max(o, c));
+        const bot = yOf(Math.min(o, c));
+        ctx.fillRect(x - barW / 2, top, barW, Math.max(1.5, bot - top));
+
+        // Mark Entry candle
+        if (Math.abs(cts - tr.openTs) <= 5 * 60_000 && i > 0 && Math.abs(shown[i - 1][0] - tr.openTs) > Math.abs(cts - tr.openTs)) {
+          ctx.beginPath();
+          ctx.arc(x, yOf(tr.entry), 4, 0, Math.PI * 2);
+          ctx.fillStyle = '#38bdf8';
+          ctx.fill();
+        }
+        // Mark Exit candle
+        if (isClosedNow && Math.abs(cts - tr.closeTs) <= 5 * 60_000 && (i === shown.length - 1 || shown[i + 1][0] > tr.closeTs)) {
+          ctx.beginPath();
+          ctx.arc(x, yOf(tr.exitPrice), 4.5, 0, Math.PI * 2);
+          ctx.fillStyle = tr.usd >= 0 ? '#34d399' : '#fb7185';
+          ctx.fill();
+          ctx.strokeStyle = '#fff';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+      }
+
+      // Y-axis price labels
+      ctx.fillStyle = '#8b9bb4';
+      ctx.font = '10px ui-monospace, Menlo, monospace';
+      for (let s = 0; s <= 4; s++) {
+        const val = minP + ((maxP - minP) * s) / 4;
+        ctx.fillText(fmtPrice(val), 4, yOf(val) + 3);
+      }
+    }
+
+    function renderFrame() {
+      const f = data.frames[frameIdx];
+      const [ts, eq, realized, unrealized, dd, openCnt, closedCnt, wins, breadth] = f;
+      const retPct = Number((((eq - 1000) / 1000) * 100).toFixed(2));
+      const wrPct = closedCnt > 0 ? Number(((wins / closedCnt) * 100).toFixed(1)) : 0;
+
+      $('replayClock').textContent = fmtUtc(ts);
+      $('scrubber').value = String(frameIdx);
+
+      // Highlight active jump pill
+      const pillBtns = [...$('dayPills').querySelectorAll('.day-pill')];
+      let activePillIdx = 0;
+      for (let i = 0; i < pillBtns.length; i++) {
+        if (ts >= Number(pillBtns[i].dataset.ts)) activePillIdx = i;
+      }
+      pillBtns.forEach((p, idx) => p.classList.toggle('active', idx === activePillIdx));
+
+      const totalDays = Math.max(1, Math.round((data.meta.endTs - data.meta.startTs) / 86400_000));
+      const eqCls = eq > 1000 ? 'pos' : eq < 1000 ? 'neg' : '';
+      const rCls = realized > 0 ? 'pos' : realized < 0 ? 'neg' : '';
+      const uCls = unrealized > 0 ? 'pos' : unrealized < 0 ? 'neg' : '';
+      const wLabel = data.meta.walletLabel || 'Wallet C';
+      const defLev = data.meta.leverage || 3;
+      const defScale = data.meta.tp1ScaleOutPct ?? 0.5;
+      $('replayKpis').innerHTML = `
+        <div class="kpi"><div class="label">${wLabel} Equity</div><div class="value ${eqCls}">$${eq.toFixed(2)}</div><div class="sub-val">${retPct > 0 ? '+' : ''}${retPct}% return</div></div>
+        <div class="kpi"><div class="label">Realized PnL</div><div class="value ${rCls}">${fmtUsdSigned(realized)}</div><div class="sub-val">${closedCnt} closed trades</div></div>
+        <div class="kpi"><div class="label">Unrealized PnL</div><div class="value ${uCls}">${fmtUsdSigned(unrealized)}</div><div class="sub-val">${openCnt} open right now</div></div>
+        <div class="kpi"><div class="label">Win Rate</div><div class="value ${wrPct >= 55 ? 'pos' : closedCnt ? 'warn' : ''}">${wrPct}%</div><div class="sub-val">${wins}W / ${closedCnt - wins}L</div></div>
+        <div class="kpi"><div class="label">Drawdown</div><div class="value ${dd > 10 ? 'neg' : dd > 5 ? 'warn' : ''}">-${dd.toFixed(2)}%</div><div class="sub-val">${totalDays}d Max: -${data.meta.maxDdPct}%</div></div>
+        <div class="kpi"><div class="label">Market Breadth</div><div class="value">${breadth}%</div><div class="sub-val">Top-18 green · ${data.meta.coinsMonitored} coins</div></div>
+      `;
+
+      // Open trades at ts
+      const openNow = data.trades.filter((tr) => tr.openTs <= ts && (tr.closeTs === null || tr.closeTs > ts));
+      $('openCntBadge').textContent = String(openNow.length);
+      if (!openNow.length) {
+        $('replayOpenBody').innerHTML = `<tr><td colspan="4" class="empty-cell">No open positions at this timestamp.</td></tr>`;
+      } else {
+        $('replayOpenBody').innerHTML = openNow.map((tr) => {
+          const curP = getTradePriceAt(tr, ts);
+          const tp1Filled = tr.tp1Ts !== null && ts >= tr.tp1Ts;
+          const locked2 = tr.lock2Ts != null && ts >= tr.lock2Ts;
+          const locked = tr.lockTs !== null && ts >= tr.lockTs;
+          const sc = tr.tp1ScaleOutPct ?? defScale;
+          const lev = tr.leverage || defLev;
+          const rawPct = tp1Filled
+            ? calcLegPnlPct(tr.dir, tr.entry, tr.tp1) * sc + calcLegPnlPct(tr.dir, tr.entry, curP) * (1 - sc)
+            : calcLegPnlPct(tr.dir, tr.entry, curP);
+          const uUsd = (rawPct / 100) * tr.notional;
+          const curSl = locked2 ? tr.lock2Sl : locked ? tr.lockSl : (tp1Filled ? tr.entry : tr.initSl);
+          const slTag = locked2 ? ' (PL2)' : locked ? ' (PL)' : tp1Filled ? ' (BE)' : '';
+          return `
+            <tr data-tid="${tr.id}" class="${tr.id === selectedTradeId ? 'selected' : ''}">
+              <td><div class="sym">${tr.sym}</div><div class="sub-val">$${tr.margin}×${lev}x</div></td>
+              <td><span class="badge ${tr.dir === 'SHORT' ? 'badge-rose' : 'badge-emerald'}">${tr.state.replace(/_/g, ' ')}</span></td>
+              <td>${fmtPrice(tr.entry)} → <strong>${fmtPrice(curP)}</strong><div class="sub-val ${uUsd >= 0 ? 'pos' : 'neg'}">${fmtUsdSigned(uUsd)} (${rawPct > 0 ? '+' : ''}${rawPct.toFixed(2)}%)</div></td>
+              <td class="${locked || locked2 ? 'pos' : 'neg'}">${fmtPrice(curSl)}${slTag}</td>
+            </tr>
+          `;
+        }).join('');
+        $('replayOpenBody').querySelectorAll('tr[data-tid]').forEach((row) => {
+          row.addEventListener('click', () => {
+            selectedTradeId = Number(row.dataset.tid);
+            $('autoFollowChk').checked = false;
+            renderFrame();
+          });
+        });
+      }
+
+      // Events up to ts
+      const evsNow = [];
+      for (let i = 0; i < data.events.length; i++) {
+        if (data.events[i].ts <= ts) evsNow.push(data.events[i]);
+        else break;
+      }
+      $('tapeCount').textContent = `${evsNow.length} events`;
+
+      if ($('autoFollowChk').checked && evsNow.length) {
+        selectedTradeId = evsNow[evsNow.length - 1].id;
+      }
+
+      const recentEvs = evsNow.slice(-40).reverse();
+      if (!recentEvs.length) {
+        $('tapeList').innerHTML = `<div class="empty-cell">Press Play to watch trades unfold…</div>`;
+      } else {
+        $('tapeList').innerHTML = recentEvs.map((ev) => {
+          const cls = ev.type === 'CLOSE'
+            ? (ev.usd >= 0 ? 'ev-win' : 'ev-loss')
+            : ev.type === 'LOCK' || ev.type === 'LOCK2' || ev.type === 'TP1'
+              ? 'ev-lock'
+              : 'ev-open';
+          const evLev = ev.leverage || defLev;
+          const right = ev.type === 'CLOSE'
+            ? `<strong class="${ev.usd >= 0 ? 'pos' : 'neg'}">${fmtUsdSigned(ev.usd)}</strong> <span class="badge badge-slate">${ev.reason}</span>`
+            : ev.type === 'OPEN'
+              ? `<span class="badge badge-sky">OPEN $${ev.margin}×${evLev}x</span>`
+              : `<span class="badge badge-amber">${ev.type === 'LOCK2' ? 'PROFIT LOCK 2' : ev.type === 'LOCK' ? 'PROFIT LOCK' : 'TP1 → BE'}</span>`;
+          return `
+            <div class="tape-item ${cls}" data-tid="${ev.id}">
+              <div>
+                <strong>${ev.sym}</strong> <span class="sub-val">${ev.state.replace(/_/g, ' ')} · ${fmtUtc(ev.ts).slice(7, 12)}</span>
+              </div>
+              <div>${right}</div>
+            </div>
+          `;
+        }).join('');
+        $('tapeList').querySelectorAll('.tape-item[data-tid]').forEach((el) => {
+          el.addEventListener('click', () => {
+            selectedTradeId = Number(el.dataset.tid);
+            $('autoFollowChk').checked = false;
+            renderFrame();
+          });
+        });
+      }
+
+      // Closed trades up to ts
+      let closedNow = data.trades.filter((tr) => tr.closeTs !== null && tr.closeTs <= ts);
+      $('closedCntBadge').textContent = String(closedNow.length);
+      if (closedFilter === 'WIN') closedNow = closedNow.filter((t) => t.usd > 0);
+      if (closedFilter === 'LOSS') closedNow = closedNow.filter((t) => t.usd <= 0);
+      const shownClosed = closedNow.slice(-60).reverse();
+      if (!shownClosed.length) {
+        $('replayClosedBody').innerHTML = `<tr><td colspan="6" class="empty-cell">No closed trades matching filter at this timestamp.</td></tr>`;
+      } else {
+        $('replayClosedBody').innerHTML = shownClosed.map((tr) => `
+          <tr data-tid="${tr.id}" class="${tr.id === selectedTradeId ? 'selected' : ''}">
+            <td class="sub-val">${fmtUtc(tr.closeTs)}</td>
+            <td><div class="sym">${tr.sym}</div><div class="sub-val">$${tr.margin}×${tr.leverage || defLev}x</div></td>
+            <td>${tr.state.replace(/_/g, ' ')} (${tr.dir})</td>
+            <td>${fmtPrice(tr.entry)} → ${fmtPrice(tr.exitPrice)}</td>
+            <td><span class="badge badge-slate">${tr.exitReason}</span></td>
+            <td class="${tr.usd >= 0 ? 'pos' : 'neg'}">${fmtUsdSigned(tr.usd)}<div class="sub-val">${tr.netPct > 0 ? '+' : ''}${tr.netPct}%</div></td>
+          </tr>
+        `).join('');
+        $('replayClosedBody').querySelectorAll('tr[data-tid]').forEach((row) => {
+          row.addEventListener('click', () => {
+            selectedTradeId = Number(row.dataset.tid);
+            $('autoFollowChk').checked = false;
+            renderFrame();
+          });
+        });
+      }
+
+      drawEquityCanvas(frameIdx);
+      drawTradeCanvas(tradeById.get(selectedTradeId), ts);
+    }
+
+    function setPlaying(next) {
+      playing = next;
+      $('playBtn').textContent = playing ? '⏸ Pause' : '▶ Play';
+      if (playing) {
+        if (frameIdx >= data.frames.length - 1) frameIdx = 0;
+        lastStepTime = performance.now();
+        rafId = requestAnimationFrame(loop);
+      } else if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    }
+
+    function loop(now) {
+      if (!playing) return;
+      const elapsedSec = (now - lastStepTime) / 1000;
+      const framesToAdvance = Math.floor(elapsedSec * speed);
+      if (framesToAdvance >= 1) {
+        lastStepTime = now;
+        frameIdx = Math.min(data.frames.length - 1, frameIdx + framesToAdvance);
+        renderFrame();
+        if (frameIdx >= data.frames.length - 1) {
+          setPlaying(false);
+          return;
+        }
+      }
+      rafId = requestAnimationFrame(loop);
+    }
+
+    function jumpToNextEvent() {
+      const curTs = data.frames[frameIdx][0];
+      const nextEv = data.events.find((e) => e.ts > curTs);
+      if (!nextEv) return;
+      const idx = data.frames.findIndex((f) => f[0] >= nextEv.ts);
+      if (idx >= 0) {
+        frameIdx = idx;
+        selectedTradeId = nextEv.id;
+        renderFrame();
+      }
+    }
+
+    const DATASETS = {
+      'e30d': { url: '/replay_30d1m_wallet_e_q1.json', heading: '30-Day 1m Visual Replay', tag: 'Wallet E · 5x Q1' },
+      '30d': { url: '/replay_30d1m_wallet_c_uncapped.json', heading: '30-Day 1m Visual Replay', tag: 'Wallet C · Uncapped' },
+      '7d': { url: '/replay_7d1m.json', heading: '7-Day 1m Visual Replay', tag: 'Wallet C · Champion' }
+    };
+    let wired = false;
+
+    async function loadDataset(dsKey) {
+      setPlaying(false);
+      const cfg = DATASETS[dsKey] || DATASETS['e30d'];
+      $('datasetGroup').querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.ds === dsKey));
+      $('replayTitle').innerHTML = `${cfg.heading} <span class="tag" id="replayTag">${cfg.tag}</span>`;
+      document.title = `${cfg.tag} · ${cfg.heading}`;
+      $('loadingBox').textContent = `Loading ${cfg.heading}…`;
+      $('loadingBox').classList.remove('hidden');
+      $('replayApp').classList.add('hidden');
+
+      try {
+        const res = await fetch(cfg.url, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status} — replay JSON not found`);
+        data = await res.json();
+        tradeById = new Map(data.trades.map((t) => [t.id, t]));
+        frameIdx = 0;
+        selectedTradeId = null;
+
+        $('replaySub').textContent = `${data.meta.coinsMonitored} rotating 1m coins · ${data.meta.closedCount} closed trades · Final: $${data.meta.endEquity.toFixed(2)} (+${data.meta.returnPct}%) · WR ${data.meta.winRatePct}% · PF ${data.meta.profitFactor}`;
+        $('startLabel').textContent = fmtUtc(data.meta.startTs);
+        $('endLabel').textContent = fmtUtc(data.meta.endTs);
+        $('scrubber').max = String(data.frames.length - 1);
+
+        const totalDays = Math.max(1, Math.round((data.meta.endTs - data.meta.startTs) / 86400_000));
+        const pills = [];
+        if (totalDays <= 10) {
+          for (let d = 0; d < totalDays; d++) {
+            const dayTs = data.meta.startTs + d * 86400_000;
+            pills.push({ ts: dayTs, label: `D${d + 1} (${fmtUtc(dayTs).slice(0, 6)})` });
+          }
+        } else {
+          for (let d = 0; d < totalDays; d += 5) {
+            const dayTs = data.meta.startTs + d * 86400_000;
+            pills.push({ ts: dayTs, label: `D${d + 1} (${fmtUtc(dayTs).slice(0, 6)})` });
+          }
+        }
+        $('dayPills').innerHTML = pills.map((p) => `<button class="day-pill" data-ts="${p.ts}">${p.label}</button>`).join('');
+        $('dayPills').querySelectorAll('.day-pill').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const targetTs = Number(btn.dataset.ts);
+            const idx = data.frames.findIndex((f) => f[0] >= targetTs);
+            frameIdx = idx >= 0 ? idx : 0;
+            renderFrame();
+          });
+        });
+
+        $('loadingBox').classList.add('hidden');
+        $('replayApp').classList.remove('hidden');
+        renderFrame();
+      } catch (err) {
+        $('loadingBox').innerHTML = `<span class="neg">Failed to load replay data: ${err.message}</span>`;
+      }
+    }
+
+    function init() {
+      if (!wired) {
+        wired = true;
+        $('datasetGroup').querySelectorAll('.seg-btn').forEach((btn) => {
+          btn.addEventListener('click', () => loadDataset(btn.dataset.ds));
+        });
+        $('playBtn').addEventListener('click', () => setPlaying(!playing));
+        $('stepEventBtn').addEventListener('click', () => { setPlaying(false); jumpToNextEvent(); });
+        $('resetBtn').addEventListener('click', () => { setPlaying(false); frameIdx = 0; selectedTradeId = null; renderFrame(); });
+        $('scrubber').addEventListener('input', (e) => {
+          setPlaying(false);
+          frameIdx = Number(e.target.value);
+          renderFrame();
+        });
+        $('speedGroup').querySelectorAll('.seg-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            $('speedGroup').querySelectorAll('.seg-btn').forEach((b) => b.classList.remove('active'));
+            btn.classList.add('active');
+            speed = Number(btn.dataset.speed);
+          });
+        });
+        $('closedFilter').querySelectorAll('.seg-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            $('closedFilter').querySelectorAll('.seg-btn').forEach((b) => b.classList.remove('active'));
+            btn.classList.add('active');
+            closedFilter = btn.dataset.cf;
+            renderFrame();
+          });
+        });
+        window.addEventListener('keydown', (e) => {
+          if (e.code === 'Space') { e.preventDefault(); setPlaying(!playing); }
+          if (e.code === 'ArrowRight') { e.preventDefault(); setPlaying(false); jumpToNextEvent(); }
+          if (e.key === 'r' || e.key === 'R') { setPlaying(false); frameIdx = 0; selectedTradeId = null; renderFrame(); }
+        });
+        window.addEventListener('resize', renderFrame);
+      }
+      const params = new URLSearchParams(window.location.search);
+      const pDs = params.get('dataset');
+      const initialDs = DATASETS[pDs] ? pDs : 'e30d';
+      loadDataset(initialDs);
+    }
+
+    init();
+  </script>
+</body>
+</html>
